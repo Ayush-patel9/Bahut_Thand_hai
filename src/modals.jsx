@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clipboard, FlaskConical, PackagePlus, ShieldCheck, XCircle } from 'lucide-react';
-import { Button, Dialog, ErrorMessage, ItemIcon, Select } from './ui.jsx';
+import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, ScheduleTime, Select } from './ui.jsx';
 
 const items = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const priorities = ['Normal', 'High', 'Urgent'];
@@ -11,13 +11,21 @@ export function EntryDialog({ modal, onClose, submit, busy, error }) {
   const action = entry ? 'edit' : 'add';
   const subject = isStock ? 'stock' : 'request';
   const name = isStock ? 'Collection point' : 'Shelter';
+  const savedDeadline = entry?.neededBy ? localDateTime(entry.neededBy) : '';
   return (
     <Dialog title={`${entry ? 'Edit' : 'Add'} ${subject}`}
       description={entry ? `${entry.name} · ${entry.item}` : isStock ? 'Log a batch of donated winter items.' : 'Record a shelter’s need for one type of winter item.'}
       onClose={onClose} busy={busy}>
       <form onSubmit={(event) => {
         event.preventDefault();
-        const values = Object.fromEntries(new FormData(event.currentTarget));
+        const form = event.currentTarget;
+        const values = Object.fromEntries(new FormData(form));
+        if (!isStock) {
+          const input = form.elements.neededBy;
+          const neededBy = input.value === savedDeadline ? entry?.neededBy ?? null : readLocalTime(input);
+          if (neededBy === undefined) return;
+          values.neededBy = neededBy;
+        }
         submit({ ...values, type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
@@ -35,6 +43,10 @@ export function EntryDialog({ modal, onClose, submit, busy, error }) {
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </Select></label>}
         </div>
+        {!isStock && <label>Needed by (optional)
+          <input name="neededBy" type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
+          <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
+        </label>}
         {entry && <p className="form-hint">The total includes items that are already reserved or delivered.</p>}
         <ErrorMessage message={error} />
         <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : entry ? 'Save changes' : `Add ${subject}`}</Button></div>
@@ -49,28 +61,40 @@ function MatchSummary({ match }) {
       <ItemIcon item={match.request.item} />
       <div><strong>{match.quantity} {match.request.item.toLowerCase()}</strong>
         <span>{match.source.name} <ArrowRight size={13} /> {match.request.name}</span>
+        {match.request.neededBy && <span>{match.request.overdue ? 'Delivery was due' : 'Deliver by'} <ScheduleTime at={match.request.neededBy} /></span>}
       </div>
     </div>
   );
 }
 
+function PickupTimeField() {
+  return <label>Pick up by
+    <input name="pickupBy" type="datetime-local" required aria-describedby="pickup-time-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
+    <span className="form-hint" id="pickup-time-hint">Use your local time. A missed pickup can be reopened.</span>
+  </label>;
+}
+
 export function ClaimDialog({ modal, onClose, submit, busy, error }) {
-  const { match } = modal;
+  const { match, pickup, planVersion } = modal;
   return (
-    <Dialog title="Claim this pickup" description="Reserve items for a volunteer to collect and deliver." onClose={onClose} busy={busy}>
+    <Dialog title={pickup ? 'Take over this pickup' : 'Claim this pickup'} onClose={onClose} busy={busy}>
       <MatchSummary match={match} />
       <form onSubmit={(event) => {
         event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        submit({
-          type: 'claim', stockId: match.stockId, requestId: match.requestId,
-          volunteer: values.get('volunteer'), quantity: Number(values.get('quantity')),
-        }, 'Pickup claimed.');
+        const form = event.currentTarget;
+        const pickupBy = readLocalTime(form.elements.pickupBy);
+        if (!pickupBy) return;
+        const details = { volunteer: form.elements.volunteer.value, pickupBy };
+        const command = pickup
+          ? { type: 'claim-reopened', targetId: pickup.id, ...details }
+          : { type: 'claim', stockId: match.stockId, requestId: match.requestId, planVersion, quantity: Number(form.elements.quantity.value), ...details };
+        submit(command, pickup ? 'Replacement pickup confirmed.' : 'Pickup claimed.');
       }}>
-        <div className="form-grid claim-fields">
+        <div className={pickup ? undefined : 'form-grid claim-fields'}>
           <label>Volunteer name<input name="volunteer" autoFocus required maxLength={48} placeholder="e.g. Aditi" /></label>
-          <label>Items to reserve<input name="quantity" type="number" required min={1} max={match.quantity} defaultValue={match.quantity} /></label>
+          {!pickup && <label>Items to reserve<input name="quantity" type="number" required min={1} max={match.quantity} defaultValue={match.quantity} /></label>}
         </div>
+        <PickupTimeField />
         <ErrorMessage message={error} />
         <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" icon={CheckCircle2} disabled={busy}>{busy ? 'Claiming…' : 'Confirm claim'}</Button></div>
       </form>
@@ -78,12 +102,12 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
   );
 }
 
-export function RaceDialog({ modal, storage, onClose, run, busy, results, onPickups }) {
+export function RaceDialog({ modal, onClose, run, busy, results, onPickups, error }) {
   const outcomes = results || [];
   const winnerCount = outcomes.filter((entry) => entry.success).length;
   const blockedCount = outcomes.filter((entry) => entry.status === 409).length;
   return (
-    <Dialog title="Test a simultaneous claim" description="Two demo volunteers request the last available allocation in parallel." onClose={onClose} busy={busy}>
+    <Dialog title="Try two volunteers" description="Two demo volunteers try to claim the same pickup at once." onClose={onClose} busy={busy}>
       <MatchSummary match={modal.match} />
       <div className="race-list">
         {['Volunteer A', 'Volunteer B'].map((volunteer, index) => {
@@ -100,13 +124,21 @@ export function RaceDialog({ modal, storage, onClose, run, busy, results, onPick
       {results && <div className="race-caption" role="status">
         <ShieldCheck size={19} />
         <div><strong>{winnerCount === 1 && blockedCount === 1 ? 'One reservation, zero double bookings.' : 'Both requests finished.'}</strong>
-          <p>{winnerCount === 1 && blockedCount === 1 ? `${storage} saved one claim. The other request found the updated allocation and was rejected.` : 'Refresh the matches before running another test.'}</p></div>
+          <p>{winnerCount === 1 && blockedCount === 1 ? 'Only the first volunteer was assigned the pickup.' : 'Check the updated pickup list before trying again.'}</p></div>
       </div>}
-      <div className="dialog-actions">
-        <Button onClick={onClose} disabled={busy}>Close</Button>
-        {results ? <Button variant="primary" trailing={ArrowRight} onClick={onPickups}>View pickups</Button>
-          : <Button variant="primary" icon={FlaskConical} onClick={run} disabled={busy}>{busy ? 'Testing…' : 'Run claim race'}</Button>}
-      </div>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const pickupBy = readLocalTime(event.currentTarget.elements.pickupBy);
+        if (pickupBy) run(pickupBy);
+      }}>
+        {!results && <PickupTimeField />}
+        <ErrorMessage message={error} />
+        <div className="dialog-actions">
+          <Button onClick={onClose} disabled={busy}>Close</Button>
+          {results ? <Button variant="primary" trailing={ArrowRight} onClick={onPickups}>View pickups</Button>
+            : <Button type="submit" variant="primary" icon={FlaskConical} disabled={busy}>{busy ? 'Testing…' : 'Send both claims'}</Button>}
+        </div>
+      </form>
     </Dialog>
   );
 }

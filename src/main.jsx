@@ -72,7 +72,11 @@ function useWorkspace() {
   }
 
   function update(id, workspace) {
-    setSession((current) => current?.id === id && workspace.version >= current.workspace.version ? { id, workspace } : current);
+    setSession((current) => {
+      if (current?.id !== id || workspace.version < current.workspace.version) return current;
+      if (workspace.version === current.workspace.version && workspace.checkedAt < current.workspace.checkedAt) return current;
+      return { id, workspace };
+    });
   }
 
   async function refresh(id) {
@@ -111,10 +115,11 @@ function exportCsv(workspace) {
   const stock = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requests = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = [
-    ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)'],
+    ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)'],
     ...workspace.pickups.map((pickup) => {
       const destination = requests.get(pickup.requestId);
-      return [pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name, destination.name, pickup.status, pickup.updatedAt];
+      return [pickup.status === 'open' ? '' : pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name,
+        destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, destination.neededBy];
     }),
   ];
   const address = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -213,25 +218,34 @@ function App() {
         if (inDialog) close();
         setToast({ message: success });
       } catch (error) {
+        const staleClaim = error.status === 409 && (command.type === 'claim' || command.type === 'claim-reopened');
         if (error.status === 409) await refresh(session.id).catch(() => {});
-        if (inDialog) setDialogError(error.message);
+        if (staleClaim) close();
+        if (inDialog && !staleClaim) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
       }
     });
   }
 
-  function race() {
-    const { match } = modal;
+  function race(pickupBy) {
+    const { match, pickup, planVersion } = modal;
     return act(async () => {
       const results = await Promise.all(['Volunteer A', 'Volunteer B'].map(async (volunteer) => {
         try {
-          const result = await sendCommand({ type: 'claim', stockId: match.stockId, requestId: match.requestId, quantity: match.quantity, volunteer });
+          const command = pickup
+            ? { type: 'claim-reopened', targetId: pickup.id }
+            : { type: 'claim', stockId: match.stockId, requestId: match.requestId, quantity: match.quantity, planVersion };
+          const result = await sendCommand({ ...command, volunteer, pickupBy });
           update(session.id, result.workspace);
           return { success: true };
         } catch (error) {
-          return { success: false, status: error.status };
+          return { success: false, status: error.status, message: error.message };
         }
       }));
+      if (results.every((result) => result.status === 400)) {
+        setDialogError(results[0].message);
+        return;
+      }
       await refresh(session.id).catch(() => {});
       setRaceResults(results);
     });
@@ -308,7 +322,8 @@ function App() {
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
             <Registry key={page} type={page} workspace={workspace} go={go} open={open} busy={busy}
               perform={(type, pickup) => submit({ type, targetId: pickup.id }, {
-                release: 'Pickup released. Stock is available again.', collect: 'Pickup is now in transit.', deliver: 'Delivery recorded.',
+                release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.', deliver: 'Delivery recorded.',
+                reopen: 'Pickup reopened. The items are still set aside for the shelter.', 'free-items': 'Items returned to available stock.',
               }[type], false)}
               exportPickups={() => exportCsv(workspace)} />
           )}
@@ -317,7 +332,7 @@ function App() {
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
-      {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} storage={workspace.storage} onPickups={() => { close(); go('pickups'); }} />}
+      {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
     </>

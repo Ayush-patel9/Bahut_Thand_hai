@@ -15,7 +15,7 @@ WarmRoute is a winter donation workspace for student-led volunteer groups. A coo
 | Clear Air Window | A credible comparison needs suitable station coverage, timely readings, and clear handling of uncertainty. |
 | Andaaz Se | Hindi and mixed-language transcription plus alignment with cooking actions add recording, processing, and evaluation work. |
 
-The project focuses on a judge-visible interaction. Two volunteers can try to claim the same allocation in the demo. The datastore accepts one reservation, and WarmRoute reports the second request as a conflict.
+The demo shows a short supply split between shelters and a missed pickup reopened for a replacement. Two volunteers can try to take over the same pickup. The datastore accepts one claim and WarmRoute reports the other as blocked.
 
 ## Run locally
 
@@ -35,13 +35,13 @@ npm test
 npm run build
 ```
 
-The tests run against an isolated ExtendDB instance in memory by default. They cover priority allocation, simultaneous claims from the same version, idempotent replay, inventory limits, and pickup transitions.
+The tests run against an isolated ExtendDB instance in memory by default. They cover deadline order, a split that holds through claims and delivery, cutoff validation, simultaneous claims, retries, and inventory totals when a pickup is reopened.
 
 ## What works
 
-- **Collection points and shelter requests.** Log stock, update quantities or request priorities, and search by name, area, or item.
-- **Explainable matches.** The planner allocates stock to urgent requests first, prefers collection points in the same locality, and suggests partial allocations when needed. The planner uses locality labels and coordinator-assigned priorities.
-- **Pickup lifecycle.** Claim items for a volunteer, mark them collected, and record delivery. Releasing an uncollected pickup frees stock and reopens the corresponding demand.
+- **Collection points and shelter requests.** Log stock and set a priority and optional needed-by time for each request. Older records can be used as-is or given a deadline.
+- **Delivery plan.** Higher priorities come first. Within a priority, upcoming deadlines come before overdue or undated requests. For the same item, priority, and deadline, the planner shares scarce stock based on request sizes and what each shelter already has delivered or set aside. It prefers collection points in the same area. The workspace shows remaining gaps and deliveries recorded by the deadline. [Gralla et al. on aid delivery priorities](https://doi.org/10.1111/poms.12110) · [Sengul Orgut et al. on equitable donation allocation](https://doi.org/10.1016/j.ejor.2018.02.017)
+- **Missed pickups.** The volunteer’s pick-up-by time is set when the pickup is claimed. If the items are still waiting after that time, the coordinator can reopen the pickup while keeping the items set aside for the same shelter. A replacement can take it over, or the coordinator can return the items to available stock. [Shi et al. on volunteer dispatch and backup planning](https://doi.org/10.1609/AAAI.V34I08.7051)
 - **Shared workspace and activity.** The dashboard separates delivered, reserved, and unclaimed units. Updates refresh when the page regains focus and every 15 seconds while visible. Coordinators can export pickup records to CSV.
 - **Claim race demo.** The demo workspace sends two parallel API requests for the same eligible allocation and shows whether each request succeeded or conflicted.
 
@@ -74,10 +74,10 @@ Open the stack’s `AppUrl` output and check that the storage label reads **Amaz
 
 ## Demo recording outline
 
-1. **0:00–0:35** Show the coordinator’s dashboard. Point to the urgent Yamuna shelter request and the matching stock within the same locality.
-2. **0:35–1:20** Choose **Try claim race → Run claim race**. Show one claim accepted and one blocked. Point to the ExtendDB or DynamoDB label and explain the conditional version check.
-3. **1:20–2:05** Open **View pickups**, mark the winning pickup collected and delivered, then revisit **Overview** to show the confirmed delivery total changed from 36 to 72.
-4. **2:05–2:40** Show editing a shelter request, the activity history, and pickup CSV export. Summarize who uses it and where the AWS tooling runs.
+1. **0:00–0:35** Open a fresh demo through **Share → New demo**. In the delivery plan, filter to sweaters and show the split between the two shelters with the same deadline. Both still show a gap.
+2. **0:35–1:20** Open **View pickups** from the missed pickup notice. Reopen the missed jacket pickup and show that the jackets are still set aside for Umeed Transit Home.
+3. **1:20–2:05** Choose **Try two volunteers**, enter a future pickup time before the shelter’s deadline, and send both claims. Show the accepted and blocked claims. Explain how the conditional write in the AWS data layer prevents both volunteers from taking over.
+4. **2:05–2:40** Mark the replacement pickup collected and delivered. Return to **Overview** and show Umeed’s on-time delivery count rising and the sweater shortfall remaining visible.
 
 The event page lists **Sunday, December 20, 2026 at midnight IST** as the submission deadline. The rules require a public repository, a short writeup, and a public or unlisted YouTube demo under three minutes. The demo must show where AWS fits. [Event schedule](https://www.wemakedevs.org/aws/winter#schedule) · [Submission rules](https://www.wemakedevs.org/aws/winter/rules)
 

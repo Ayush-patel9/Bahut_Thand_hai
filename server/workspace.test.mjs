@@ -53,12 +53,11 @@ test('planner allocates urgent needs first without promising overlapping stock',
   ]), [['Tonight', 16, true], ['Later', 4, true]]);
 });
 
-test(`parallel claims from the same snapshot persist exactly one reservation · ${store.mode}`, async () => {
-  const { id } = await newDemo();
+function simultaneousReads() {
   let arrived = 0;
   let unblock;
   const gate = new Promise((resolve) => { unblock = resolve; });
-  const staleReads = {
+  return {
     ...store,
     async get(workspaceId) {
       const value = await store.get(workspaceId);
@@ -68,6 +67,77 @@ test(`parallel claims from the same snapshot persist exactly one reservation · 
       return value;
     },
   };
+}
+
+test('the earliest deadline comes first and a split survives a claim and delivery', () => {
+  const now = '2026-01-01T15:00:00.000Z';
+  const earliest = '2026-01-01T17:00:00.000Z';
+  const later = '2026-01-01T18:00:00.000Z';
+  const pickupBy = '2026-01-01T16:00:00.000Z';
+  const item = 'Blankets';
+  const stock = command('add-stock', { name: 'Campus', area: 'North', item, quantity: 30 });
+  const secondStock = command('add-stock', { name: 'Club', area: 'South', item, quantity: 1 });
+  const request = (name, area, neededBy) => command('add-request', { name, area, item, quantity: 20, priority: 'Urgent', neededBy });
+  const lateRequest = request('Late', 'North', later);
+  const first = request('First', 'North', earliest);
+  const second = request('Second', 'South', earliest);
+  let workspace = [stock, secondStock, lateRequest, first, second].reduce((state, action) =>
+    applyCommand(state, action, now), initialWorkspace('empty', now));
+  const totals = (at = now) => workspaceView(workspace, 'test', at).requests.map((row) => [row.name, row.planned + row.delivered + row.reserved]);
+  const view = workspaceView(workspace, 'test', now);
+  const fairTotals = totals();
+  assert.deepEqual(fairTotals.map(([, count]) => count).sort((a, b) => a - b), [0, 15, 16]);
+  assert.deepEqual(view.matches.find((match) => match.stockId === secondStock.id), {
+    stockId: secondStock.id, requestId: second.id, quantity: 1, sameArea: true,
+  });
+  const { stockId, requestId, quantity } = view.matches[0];
+  const claim = command('claim', { stockId, requestId, quantity, volunteer: 'Sam', pickupBy, planVersion: view.version });
+  assert.throws(() => applyCommand(workspace, { ...claim, quantity: quantity + 1 }, now), { status: 409 });
+  workspace = applyCommand(workspace, claim, now);
+  assert.deepEqual(totals(), fairTotals);
+  assert.throws(() => applyCommand(workspace, { ...claim, id: randomUUID() }, now), { status: 409 });
+  workspace = applyCommand(workspace, command('collect', { targetId: claim.id }), pickupBy);
+  workspace = applyCommand(workspace, command('deliver', { targetId: claim.id }), pickupBy);
+  assert.deepEqual(totals(pickupBy), fairTotals);
+  assert.equal(workspaceView(workspace, 'test', earliest).requests.find((row) => row.id === requestId).deliveredOnTime, quantity);
+});
+
+test('pickup times are validated and a cutoff only flags an uncollected pickup', () => {
+  const now = '2026-01-01T15:00:00.000Z';
+  const initial = initialWorkspace('demo', now);
+  const request = initial.requests.find((entry) => entry.id === 'n2');
+  const cutoff = '2026-01-01T16:00:00.000Z';
+  const change = command('claim', { stockId: 's2', requestId: request.id, quantity: 1, volunteer: 'Sam', pickupBy: cutoff });
+  for (const invalid of [null, now, request.neededBy, '2026-02-30T16:00:00.000Z']) {
+    assert.throws(() => applyCommand(initial, { ...change, pickupBy: invalid }, now), { status: 400 });
+  }
+  const workspace = applyCommand(initial, change, now);
+  const pickup = (state, at) => workspaceView(state, 'test', at).pickups.find((entry) => entry.id === change.id);
+  assert.equal(pickup(workspace, now).missed, false);
+  assert.equal(pickup(workspace, cutoff).missed, true);
+  assert.throws(() => applyCommand(workspace, command('reopen', { targetId: change.id }), now), { status: 409 });
+  const collected = applyCommand(workspace, command('collect', { targetId: change.id }), cutoff);
+  assert.equal(pickup(collected, cutoff).missed, false);
+  assert.throws(() => applyCommand(collected, command('reopen', { targetId: change.id }), cutoff), { status: 409 });
+  const late = '2026-01-01T18:00:00.000Z';
+  const deliveredLate = applyCommand(collected, command('deliver', { targetId: change.id }), late);
+  const lateView = workspaceView(deliveredLate, 'test', late).requests.find((entry) => entry.id === request.id);
+  assert.equal(lateView.delivered, 13);
+  assert.equal(lateView.deliveredOnTime, 12);
+  assert.equal(lateView.overdue, true);
+
+  const reopened = applyCommand(workspace, command('reopen', { targetId: change.id }), cutoff);
+  const released = applyCommand(reopened, command('free-items', { targetId: change.id }), cutoff);
+  const available = (state) => workspaceView(state, 'test', cutoff).stock.find((entry) => entry.id === 's2').available;
+  assert.equal(available(reopened), available(workspace));
+  assert.equal(available(released), available(workspace) + 1);
+  const updated = applyCommand(workspace, command('edit-request', { targetId: request.id, priority: 'High', quantity: 35, neededBy: null }), now);
+  assert.equal(updated.requests.find((entry) => entry.id === request.id).neededBy, null);
+});
+
+test(`parallel claims from the same snapshot persist exactly one reservation · ${store.mode}`, async () => {
+  const { id } = await newDemo();
+  const staleReads = simultaneousReads();
   const base = { stockId: 's1', requestId: 'n1', quantity: 36 };
   const attempts = [
     command('claim', { ...base, volunteer: 'Asha' }),
@@ -85,24 +155,58 @@ test(`parallel claims from the same snapshot persist exactly one reservation · 
   assert.equal(state.stock.find((entry) => entry.id === 's1').available, 24);
 });
 
+test(`reopening holds the items and only one backup can take the pickup · ${store.mode}`, async () => {
+  const { id, workspace } = await newDemo();
+  const request = (state) => state.requests.find((entry) => entry.id === 'n2');
+  const stock = (state) => state.stock.find((entry) => entry.id === 's2');
+  const reopened = await action(id, command('reopen', { targetId: 'p4' }));
+  assert.equal(reopened.statusCode, 200);
+  const open = JSON.parse(reopened.body).workspace;
+  assert.equal(open.pickups.find((entry) => entry.id === 'p4').status, 'open');
+  assert.equal(stock(open).available, stock(workspace).available);
+  assert.equal(request(open).remaining, request(workspace).remaining);
+  assert.equal(request(open).needsVolunteer, 8);
+
+  const pickupBy = new Date(Date.parse(request(open).neededBy) - 30 * 60_000).toISOString();
+  const attempts = ['Asha', 'Meera'].map((volunteer) => command('claim-reopened', { targetId: 'p4', volunteer, pickupBy }));
+  const staleReads = simultaneousReads();
+  const results = await Promise.all(attempts.map((attempt) => action(id, attempt, staleReads)));
+  assert.deepEqual(results.map((result) => result.statusCode).sort(), [200, 409]);
+  const winner = attempts[results.findIndex((result) => result.statusCode === 200)];
+  const retry = await action(id, winner);
+  assert.equal(retry.statusCode, 200);
+  const state = JSON.parse(retry.body).workspace;
+  assert.equal(state.pickups.filter((entry) => entry.id === winner.id).length, 1);
+  assert.equal(state.pickups.find((entry) => entry.id === winner.id).quantity, 8);
+  assert.equal(stock(state).available, stock(workspace).available);
+  assert.equal(request(state).needsVolunteer, 0);
+  assert.equal((await action(id, command('collect', { targetId: 'p4' }))).statusCode, 409);
+  assert.equal((await action(id, command('collect', { targetId: winner.id }))).statusCode, 200);
+  const delivered = await action(id, command('deliver', { targetId: winner.id }));
+  assert.equal(delivered.statusCode, 200);
+  assert.equal(request(JSON.parse(delivered.body).workspace).deliveredOnTime, 20);
+});
+
 test('collect, deliver and release preserve demand and inventory totals', async () => {
-  const { id } = await newDemo();
+  const { id, workspace } = await newDemo();
   const belowReserved = await action(id, command('edit-request', { targetId: 'n2', quantity: 19, priority: 'Urgent' }));
   assert.equal(belowReserved.statusCode, 409);
 
   for (const [type, targetId] of [['release', 'p4'], ['deliver', 'p3']]) {
     assert.equal((await action(id, command(type, { targetId }))).statusCode, 200);
   }
-  const claim = command('claim', { stockId: 's2', requestId: 'n2', quantity: 20, volunteer: 'Sam' });
+  const neededBy = workspace.requests.find((entry) => entry.id === 'n2').neededBy;
+  const pickupBy = new Date(Date.parse(neededBy) - 30 * 60_000).toISOString();
+  const claim = command('claim', { stockId: 's2', requestId: 'n2', quantity: 20, volunteer: 'Sam', pickupBy });
   assert.equal((await action(id, claim)).statusCode, 200);
   assert.equal((await action(id, command('deliver', { targetId: claim.id }))).statusCode, 409);
   assert.equal((await action(id, command('collect', { targetId: claim.id }))).statusCode, 200);
 
   const delivered = await action(id, command('deliver', { targetId: claim.id }));
   assert.equal(delivered.statusCode, 200);
-  const { workspace } = JSON.parse(delivered.body);
-  assert.deepEqual(workspace.requests.find((entry) => entry.id === 'n2').delivered, 32);
-  assert.deepEqual(workspace.requests.find((entry) => entry.id === 'n2').remaining, 3);
-  assert.deepEqual(workspace.stock.find((entry) => entry.id === 's2').available, 12);
-  assert.equal(workspace.activity[0].kind, 'deliver');
+  const state = JSON.parse(delivered.body).workspace;
+  assert.deepEqual(state.requests.find((entry) => entry.id === 'n2').delivered, 32);
+  assert.deepEqual(state.requests.find((entry) => entry.id === 'n2').remaining, 3);
+  assert.deepEqual(state.stock.find((entry) => entry.id === 's2').available, 12);
+  assert.equal(state.activity[0].kind, 'deliver');
 });

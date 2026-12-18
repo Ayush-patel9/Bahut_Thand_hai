@@ -25,15 +25,16 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
   ];
   workspace.requests = [
     { id: 'n1', name: 'Yamuna Night Shelter', area: 'Civil Lines', item: 'Blankets', quantity: 60, priority: 'Urgent', createdAt: at(140) },
-    { id: 'n2', name: 'Umeed Transit Home', area: 'Lajpat Nagar', item: 'Jackets', quantity: 35, priority: 'High', createdAt: at(125) },
+    { id: 'n2', name: 'Umeed Transit Home', area: 'Lajpat Nagar', item: 'Jackets', quantity: 35, priority: 'High', createdAt: at(125), neededBy: at(-120) },
     { id: 'n3', name: 'Dwarka Community Shelter', area: 'Dwarka', item: 'Blankets', quantity: 40, priority: 'High', createdAt: at(100) },
-    { id: 'n4', name: 'Seva Community Home', area: 'Saket', item: 'Sweaters', quantity: 28, priority: 'Normal', createdAt: at(80) },
+    { id: 'n4', name: 'Seva Community Home', area: 'Saket', item: 'Sweaters', quantity: 28, priority: 'Normal', createdAt: at(80), neededBy: at(-180) },
+    { id: 'n5', name: 'Asha Night Shelter', area: 'Lajpat Nagar', item: 'Sweaters', quantity: 20, priority: 'Normal', createdAt: at(65), neededBy: at(-180) },
   ];
   workspace.pickups = [
     { id: 'p1', stockId: 's1', requestId: 'n1', quantity: 24, volunteer: 'Ananya', status: 'delivered', updatedAt: at(56) },
     { id: 'p2', stockId: 's2', requestId: 'n2', quantity: 12, volunteer: 'Kabir', status: 'delivered', updatedAt: at(46) },
     { id: 'p3', stockId: 's3', requestId: 'n3', quantity: 12, volunteer: 'Meera', status: 'in_transit', updatedAt: at(24) },
-    { id: 'p4', stockId: 's2', requestId: 'n2', quantity: 8, volunteer: 'Aarav', status: 'claimed', updatedAt: at(12) },
+    { id: 'p4', stockId: 's2', requestId: 'n2', quantity: 8, volunteer: 'Aarav', status: 'claimed', updatedAt: at(12), pickupBy: at(5) },
   ];
   workspace.activity = [
     { id: 'a1', kind: 'claim', message: 'Aarav claimed 8 jackets for Umeed Transit Home.', at: at(12) },
@@ -59,34 +60,106 @@ function counts(workspace) {
   return { stockUsed, requestUsed, delivered };
 }
 
-export function workspaceView(workspace, storage) {
+function missedPickup(pickup, now) {
+  return pickup.status === 'claimed' && Boolean(pickup.pickupBy && pickup.pickupBy <= now);
+}
+
+function shares(requests, supply, totalNeeded) {
+  if (supply >= totalNeeded) return requests.map((request) => request.remaining);
+  if (requests.length === 1) return [supply];
+
+  // Give the next item to the request with the lowest resulting coverage.
+  // Counting previous claims and deliveries keeps a suggested split stable as it is claimed.
+  const covered = requests.map((request) => request.quantity - request.remaining);
+  for (let item = 0; item < supply; item += 1) {
+    let next = -1;
+    for (let index = 0; index < requests.length; index += 1) {
+      if (covered[index] === requests[index].quantity) continue;
+      if (next < 0 || (covered[index] + 1) * requests[next].quantity < (covered[next] + 1) * requests[index].quantity) {
+        next = index;
+      }
+    }
+    covered[next] += 1;
+  }
+  return requests.map((request, index) => covered[index] - (request.quantity - request.remaining));
+}
+
+function planMatches(stock, requests) {
+  const groups = new Map();
+  const matchesByRequest = new Map();
+  for (const request of requests) {
+    if (!request.remaining) continue;
+    const key = JSON.stringify([request.priority, request.neededBy ?? null, request.item]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(request);
+    matchesByRequest.set(request.id, []);
+  }
+  const unallocated = new Map(stock.map((entry) => [entry.id, entry.available]));
+  for (const group of groups.values()) {
+    const sources = stock.filter((entry) => entry.item === group[0].item && unallocated.get(entry.id) > 0);
+    const supply = sources.reduce((sum, entry) => sum + unallocated.get(entry.id), 0);
+    const needed = group.reduce((sum, request) => sum + request.remaining, 0);
+    const allotments = shares(group, supply, needed);
+    group.forEach((request, index) => {
+      request.planned = allotments[index];
+      request.sharedShortage = group.length > 1 && supply < needed && supply > 0;
+    });
+
+    // Give each shelter its nearby stock before using another shelter's area.
+    for (const local of [true, false]) {
+      group.forEach((request, index) => {
+        if (!allotments[index]) return;
+        const candidates = sources.filter((entry) =>
+          unallocated.get(entry.id) > 0 && (entry.area.toLowerCase() === request.area.toLowerCase()) === local)
+          .sort((a, b) => unallocated.get(b.id) - unallocated.get(a.id) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+        for (const entry of candidates) {
+          const quantity = Math.min(allotments[index], unallocated.get(entry.id));
+          matchesByRequest.get(request.id).push({ stockId: entry.id, requestId: request.id, quantity, sameArea: local });
+          unallocated.set(entry.id, unallocated.get(entry.id) - quantity);
+          allotments[index] -= quantity;
+          if (!allotments[index]) break;
+        }
+      });
+    }
+  }
+  return [...matchesByRequest.values()].flat();
+}
+
+export function workspaceView(workspace, storage, now = new Date().toISOString()) {
   const { stockUsed, requestUsed, delivered } = counts(workspace);
+  const pickups = workspace.pickups.map((entry) => ({ ...entry, missed: missedPickup(entry, now) }));
+  const pickupsByRequest = new Map();
+  for (const pickup of pickups) {
+    if (!pickupsByRequest.has(pickup.requestId)) pickupsByRequest.set(pickup.requestId, []);
+    pickupsByRequest.get(pickup.requestId).push(pickup);
+  }
   const stock = workspace.stock.map((entry) => ({ ...entry, available: entry.quantity - (stockUsed.get(entry.id) ?? 0) }));
+  const deadlineOrder = (request) => request.neededBy ? Number(request.neededBy <= now) : 2;
   const requests = workspace.requests.map((entry) => {
     const fulfilled = delivered.get(entry.id) ?? 0;
     const committed = requestUsed.get(entry.id) ?? 0;
-    return { ...entry, delivered: fulfilled, reserved: committed - fulfilled, remaining: entry.quantity - committed };
-  }).sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || a.createdAt.localeCompare(b.createdAt));
-
-  const matches = [];
-  const unallocated = new Map(stock.map((entry) => [entry.id, entry.available]));
-  for (const request of requests) {
-    let remaining = request.remaining;
-    const candidates = stock.filter((entry) => entry.item === request.item && unallocated.get(entry.id) > 0)
-      .map((entry) => ({ ...entry, sameArea: entry.area.toLowerCase() === request.area.toLowerCase() }))
-      .sort((a, b) => Number(b.sameArea) - Number(a.sameArea) || b.available - a.available || a.name.localeCompare(b.name));
-    for (const entry of candidates) {
-      const quantity = Math.min(remaining, unallocated.get(entry.id));
-      if (quantity === 0) continue;
-      matches.push({ stockId: entry.id, requestId: request.id, quantity, sameArea: entry.sameArea });
-      unallocated.set(entry.id, unallocated.get(entry.id) - quantity);
-      remaining -= quantity;
-    }
-  }
+    const deliveries = pickupsByRequest.get(entry.id) ?? [];
+    const deliveredOnTime = entry.neededBy ? deliveries.reduce((sum, pickup) =>
+      sum + (pickup.status === 'delivered' && pickup.updatedAt <= entry.neededBy ? pickup.quantity : 0), 0) : null;
+    const needsVolunteer = deliveries.reduce((sum, pickup) =>
+      sum + (pickup.missed || pickup.status === 'open' ? pickup.quantity : 0), 0);
+    return {
+      ...entry, delivered: fulfilled, reserved: committed - fulfilled, remaining: entry.quantity - committed,
+      deliveredOnTime, needsVolunteer, overdue: Boolean(entry.neededBy && entry.neededBy <= now && fulfilled < entry.quantity),
+      planned: 0, sharedShortage: false,
+    };
+  }).sort((a, b) => {
+    return PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority)
+      || deadlineOrder(a) - deadlineOrder(b)
+      || (a.neededBy ?? '').localeCompare(b.neededBy ?? '')
+      || a.createdAt.localeCompare(b.createdAt)
+      || a.id.localeCompare(b.id);
+  });
+  const matches = planMatches(stock, requests);
 
   return {
     mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
-    stock, requests, matches, pickups: workspace.pickups, activity: workspace.activity,
+    checkedAt: now, stock, requests, matches, pickups, activity: workspace.activity,
   };
 }
 
@@ -107,6 +180,25 @@ function quantity(value, minimum = 1) {
     throw new DomainError(`Enter a whole quantity between ${minimum} and 999.`);
   }
   return value;
+}
+
+function readTime(value, label) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
+    || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
+    throw new DomainError(`Enter a valid date and time for ${label}.`);
+  }
+  return value;
+}
+
+function pickupTime(value, neededBy, now, required) {
+  const pickupBy = readTime(value, 'pickup');
+  if (!pickupBy && required) throw new DomainError('Choose when the items must be picked up.');
+  if (pickupBy && pickupBy <= now) throw new DomainError('Choose a pickup time in the future.');
+  if (pickupBy && neededBy && neededBy > now && pickupBy >= neededBy) {
+    throw new DomainError('Choose a pickup time before the shelter needs the items.');
+  }
+  return pickupBy;
 }
 
 function findRow(rows, id, label) {
@@ -141,6 +233,7 @@ export function applyCommand(workspace, command, now) {
       if (!isStock) {
         entry.priority = choice(command.priority, PRIORITIES, 'Priority');
         entry.createdAt = now;
+        entry.neededBy = readTime(command.neededBy, 'delivery');
       }
       list.unshift(entry);
       message = isStock
@@ -156,23 +249,38 @@ export function applyCommand(workspace, command, now) {
       const amount = quantity(command.quantity, 0);
       if (amount < used) throw new DomainError(`At least ${used} items are already committed or delivered.`, 409);
       entry.quantity = amount;
-      if (!isStock) entry.priority = choice(command.priority, PRIORITIES, 'Priority');
+      if (!isStock) {
+        entry.priority = choice(command.priority, PRIORITIES, 'Priority');
+        if (Object.hasOwn(command, 'neededBy')) entry.neededBy = readTime(command.neededBy, 'delivery');
+      }
       message = `${entry.name} updated ${entry.item.toLowerCase()} to ${amount} total.`;
       break;
     }
-    case 'claim': {
-      const source = findRow(next.stock, command.stockId, 'Collection point stock');
-      const request = findRow(next.requests, command.requestId, 'Shelter request');
-      if (source.item !== request.item) throw new DomainError('The pickup item must match the shelter request.');
+    case 'claim':
+    case 'claim-reopened': {
+      const replacing = command.type === 'claim-reopened';
+      const previous = replacing ? findRow(next.pickups, command.targetId, 'Pickup') : null;
+      if (previous && previous.status !== 'open') throw new DomainError('This pickup is no longer open. Check its current status.', 409);
+      if (command.planVersion !== undefined && command.planVersion !== workspace.version) {
+        throw new DomainError('The delivery plan changed. Choose a pickup from the updated plan.', 409);
+      }
+      const source = findRow(next.stock, previous?.stockId ?? command.stockId, 'Collection point stock');
+      const request = findRow(next.requests, previous?.requestId ?? command.requestId, 'Shelter request');
       const volunteer = cleanText(command.volunteer, 'Volunteer name', 48);
-      const amount = quantity(command.quantity);
-      const available = source.quantity - (metrics.stockUsed.get(source.id) ?? 0);
-      const remaining = request.quantity - (metrics.requestUsed.get(request.id) ?? 0);
-      const limit = Math.min(available, remaining);
-      if (amount > limit) {
-        throw new DomainError(limit
-          ? `This match changed. Only ${limit} items can be claimed now.`
-          : 'This match is already covered or its stock is no longer available.', 409);
+      const pickupBy = pickupTime(command.pickupBy, request.neededBy, now, replacing || Boolean(request.neededBy));
+      const amount = previous?.quantity ?? quantity(command.quantity);
+      if (previous) {
+        previous.status = 'released';
+        previous.updatedAt = now;
+      } else {
+        if (source.item !== request.item) throw new DomainError('The pickup item must match the shelter request.');
+        const { matches } = workspaceView(next, undefined, now);
+        const limit = matches.find((match) => match.stockId === source.id && match.requestId === request.id)?.quantity ?? 0;
+        if (amount > limit) {
+          throw new DomainError(limit
+            ? `This match changed. Only ${limit} items can be claimed now.`
+            : 'This pickup is no longer in the delivery plan.', 409);
+        }
       }
       if (next.pickups.length >= 180) {
         const releasedIndex = next.pickups.findLastIndex((pickup) => pickup.status === 'released');
@@ -181,9 +289,26 @@ export function applyCommand(workspace, command, now) {
       }
       next.pickups.unshift({
         id: command.id, stockId: source.id, requestId: request.id, quantity: amount,
-        volunteer, status: 'claimed', updatedAt: now,
+        volunteer, status: 'claimed', updatedAt: now, pickupBy,
       });
-      message = `${volunteer} claimed ${amount} ${source.item.toLowerCase()} for ${request.name}.`;
+      message = replacing
+        ? `${volunteer} took over the pickup of ${amount} ${source.item.toLowerCase()} for ${request.name}.`
+        : `${volunteer} claimed ${amount} ${source.item.toLowerCase()} for ${request.name}.`;
+      break;
+    }
+    case 'reopen':
+    case 'free-items': {
+      const pickup = findRow(next.pickups, command.targetId, 'Pickup');
+      const reopening = command.type === 'reopen';
+      if (reopening ? !missedPickup(pickup, now) : pickup.status !== 'open') {
+        throw new DomainError('This pickup has already changed. Check its current status.', 409);
+      }
+      const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      pickup.status = reopening ? 'open' : 'released';
+      pickup.updatedAt = now;
+      message = reopening
+        ? `The pickup of ${pickup.quantity} ${request.item.toLowerCase()} for ${request.name} is open for another volunteer.`
+        : `${pickup.quantity} ${request.item.toLowerCase()} set aside for ${request.name} are available again.`;
       break;
     }
     case 'collect':

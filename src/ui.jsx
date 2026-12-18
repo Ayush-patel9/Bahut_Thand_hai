@@ -3,8 +3,8 @@ import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, HeartHandshake, La
 
 export const itemIcons = { Blankets: Layers3, Jackets: Shirt, Sweaters: Shirt, 'Winter kits': Package };
 export const itemColors = { Blankets: 'purple', Jackets: 'peach', Sweaters: 'mint', 'Winter kits': 'blue' };
-export const statusNames = { claimed: 'Claimed', in_transit: 'In transit', delivered: 'Delivered', released: 'Released' };
-export const statusColors = { claimed: 'purple', in_transit: 'peach', delivered: 'mint', released: 'neutral' };
+export const statusNames = { claimed: 'Claimed', missed: 'Pickup missed', open: 'Needs a volunteer', in_transit: 'On the way', delivered: 'Delivered', released: 'Released' };
+export const statusColors = { claimed: 'purple', missed: 'red', open: 'peach', in_transit: 'peach', delivered: 'mint', released: 'neutral' };
 
 export function IconBox({ icon: Icon, tone = 'purple', size = 19, className = '' }) {
   return <span className={`icon-box tone-${tone} ${className}`}><Icon size={size} strokeWidth={1.8} aria-hidden="true" /></span>;
@@ -105,4 +105,25 @@ export function relativeTime(timestamp) {
 
 export function Timestamp({ at }) {
   return <time dateTime={at} title={new Date(at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}><Clock3 size={13} aria-hidden="true" />{relativeTime(at)}</time>;
+}
+
+const scheduleFormat = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
+export function ScheduleTime({ at }) {
+  return <time dateTime={at}>{scheduleFormat.format(new Date(at))}</time>;
+}
+
+export function localDateTime(at) {
+  const date = new Date(at);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+export function readLocalTime(input) {
+  input.setCustomValidity('');
+  if (!input.value) return null;
+  const date = new Date(input.value);
+  if (Number.isFinite(date.getTime()) && localDateTime(date) === input.value) return date.toISOString();
+  input.setCustomValidity('Choose a valid date and time in your time zone.');
+  input.reportValidity();
+  return undefined;
 }

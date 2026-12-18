@@ -1,19 +1,23 @@
 import { useState } from 'react';
 import {
-  ArrowDownToLine, ArrowRight, Building2, Check, CircleCheck, ClipboardList, FlaskConical,
-  HeartHandshake, History, Layers3, MapPin, Package, Pencil, Plus, RefreshCw, Search, Snowflake,
+  ArrowDownToLine, ArrowRight, Building2, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
+  HeartHandshake, History, MapPin, Package, Pencil, Plus, RefreshCw, Search, Snowflake,
   Sparkles, Truck,
 } from 'lucide-react';
-import { Button, Empty, IconBox, ItemIcon, Pill, Priority, Select, statusColors, statusNames, TextButton, Timestamp } from './ui.jsx';
+import { Button, Empty, IconBox, ItemIcon, Pill, Priority, ScheduleTime, Select, statusColors, statusNames, TextButton, Timestamp } from './ui.jsx';
 
 const itemTypes = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const displayNumber = (value) => new Intl.NumberFormat('en-IN').format(value);
+const pickupStatus = (entry) => entry.missed ? 'missed' : entry.status;
+const pickupNeedsAttention = (entry) => entry.missed || entry.status === 'open';
 
 export function Dashboard({ workspace, go, open }) {
   const { stock, requests, pickups, activity } = workspace;
   const available = stock.reduce((total, entry) => total + entry.available, 0);
   const openRequests = requests.filter((entry) => entry.remaining > 0);
   const active = pickups.filter((entry) => entry.status === 'claimed' || entry.status === 'in_transit');
+  const missed = pickups.filter((entry) => entry.missed).length;
+  const reopened = pickups.filter((entry) => entry.status === 'open').length;
   const delivered = requests.reduce((total, entry) => total + entry.delivered, 0);
   const unclaimed = openRequests.reduce((total, entry) => total + entry.remaining, 0);
   const points = new Set(stock.map((entry) => JSON.stringify([entry.name, entry.area]))).size;
@@ -39,16 +43,25 @@ export function Dashboard({ workspace, go, open }) {
 
       <section className="stats" aria-label="Winter drive totals">
         <Stat title="Available items" value={available} detail={`Across ${points} collection ${points === 1 ? 'point' : 'points'}`} icon={Package} />
-        <Stat title="Open requests" value={openRequests.length} detail={`${displayNumber(unclaimed)} items still needed`} icon={ClipboardList} tone="peach" />
+        <Stat title="Open requests" value={openRequests.length} detail={`${displayNumber(unclaimed)} items still to assign`} icon={ClipboardList} tone="peach" />
         <Stat title="Active pickups" value={active.length} detail={`${active.filter((entry) => entry.status === 'in_transit').length} en route to shelters`} icon={Truck} tone="blue" />
         <Stat title="Items delivered" value={delivered} detail={`Across ${new Set(requests.filter((entry) => entry.delivered).map((entry) => JSON.stringify([entry.name, entry.area]))).size} shelters`} icon={CircleCheck} tone="mint" />
       </section>
+
+      {missed + reopened > 0 && <section className="pickup-alert" aria-label="Pickups that need attention">
+        <IconBox icon={CircleAlert} tone="peach" />
+        <p>{missed > 0 && <strong>{missed} {missed === 1 ? 'missed pickup' : 'missed pickups'}</strong>}
+          {missed > 0 && reopened > 0 && <span aria-hidden="true"> · </span>}
+          {reopened > 0 && <strong>{reopened} {reopened === 1 ? 'pickup needs a volunteer' : 'pickups need volunteers'}</strong>}
+        </p>
+        <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
+      </section>}
 
       <div className="overview-grid">
         <Matches workspace={workspace} open={open} />
         <section className="panel requests-panel" aria-labelledby="needs-title">
           <div className="section-head">
-            <div><h2 id="needs-title">Shelter needs</h2><p>Coverage by request</p></div>
+            <div><h2 id="needs-title">Shelter needs</h2></div>
             <TextButton onClick={() => go('requests')}>View all</TextButton>
           </div>
           {requests.length
@@ -83,17 +96,15 @@ function Matches({ workspace, open }) {
   const [filter, setFilter] = useState('All items');
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
-  const rows = workspace.matches
-    .map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
+  const rows = workspace.matches.map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
     .filter((match) => filter === 'All items' || match.request.item === filter);
-  const raceMatch = workspace.matches
-    .map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
-    .find((match) => match.quantity === Math.min(match.source.available, match.request.remaining));
+  const raceMatch = rows[0];
+  const openMatch = (kind, match) => open({ kind, match, planVersion: workspace.version });
 
   return (
     <section className="panel matches-panel" id="matches" tabIndex={-1} aria-labelledby="matches-title">
       <div className="section-head">
-        <div><h2 id="matches-title"><Sparkles size={19} aria-hidden="true" /> Smart matches</h2><p>Stock matched to shelters by priority and locality.</p></div>
+        <div><h2 id="matches-title"><Sparkles size={19} aria-hidden="true" /> Delivery plan</h2><p>Higher priorities first, then the next deadline.</p></div>
         <Select aria-label="Filter matches by item" value={filter} onChange={(event) => setFilter(event.target.value)}>
           {['All items', ...itemTypes].map((item) => <option key={item}>{item}</option>)}
         </Select>
@@ -108,22 +119,42 @@ function Matches({ workspace, open }) {
                 <div className="match-content">
                   <div className="match-title"><strong>{row.quantity} {row.request.item.toLowerCase()}</strong><Priority priority={row.request.priority} /></div>
                   <div className="match-route"><span>{row.source.name}</span><ArrowRight size={13} aria-hidden="true" /><span>{row.request.name}</span></div>
-                  <div className="match-note">{row.sameArea ? <><MapPin size={12} aria-hidden="true" /> Same locality</> : 'Different localities'}<span aria-hidden="true">·</span>{row.quantity === row.request.remaining ? 'Covers remaining need' : 'Partial coverage'}</div>
+                  <div className="match-note">
+                    {row.sameArea && <span><MapPin size={12} aria-hidden="true" /> Same area</span>}
+                    {row.request.neededBy && <Deadline request={row.request} />}
+                    {row.request.sharedShortage && <span>Limited stock shared by need</span>}
+                  </div>
                 </div>
-                <Button className="claim-button" aria-label={`Claim ${row.quantity} ${row.request.item.toLowerCase()} for ${row.request.name}`} onClick={() => open({ kind: 'claim', match: row })}>Claim<ArrowRight size={14} /></Button>
+                <Button className="claim-button" aria-label={`Claim ${row.quantity} ${row.request.item.toLowerCase()} for ${row.request.name}`} onClick={() => openMatch('claim', row)}>Claim<ArrowRight size={14} /></Button>
               </article>
             );
           })}
         </div>
-      ) : <Empty title="No available matches" description="Matches appear when unclaimed stock and shelter needs overlap." />}
+      ) : <Empty title="No pickups to suggest" description="Pickups appear when available items match a shelter’s needs." />}
       {workspace.mode === 'demo' && raceMatch && (
         <footer className="match-footer">
           <span><FlaskConical size={16} aria-hidden="true" /> Two volunteers, one bundle</span>
-          <TextButton onClick={() => open({ kind: 'race', match: raceMatch })}>Try claim race</TextButton>
+          <TextButton onClick={() => openMatch('race', raceMatch)}>Try two volunteers</TextButton>
         </footer>
       )}
     </section>
   );
+}
+
+function Deadline({ request }) {
+  return <span className={request.overdue ? 'time-overdue' : undefined}>
+    {request.overdue ? 'Was due' : 'Needed by'} <ScheduleTime at={request.neededBy} />
+  </span>;
+}
+
+function RequestNotes({ entry }) {
+  const shortfall = entry.remaining - entry.planned;
+  return <>
+    {entry.neededBy && <Deadline request={entry} />}
+    {entry.neededBy && (entry.delivered > 0 || entry.overdue) && <span>{entry.deliveredOnTime} of {entry.quantity} delivered by the deadline</span>}
+    {entry.needsVolunteer > 0 && <span className="time-overdue">{entry.needsVolunteer} items need a pickup</span>}
+    {shortfall > 0 && <span>{shortfall} still missing from the plan</span>}
+  </>;
 }
 
 function NeedRow({ entry }) {
@@ -131,11 +162,12 @@ function NeedRow({ entry }) {
   return (
     <article className="need-row">
       <div className="need-top"><strong>{entry.name}</strong><Priority priority={entry.priority} /></div>
-      <div className="need-details"><span>{entry.item} <span className="inline-dot">·</span> {entry.area}</span><span>{entry.remaining > 0 ? `${entry.remaining} still needed` : 'Covered'}</span></div>
+      <div className="need-details"><span>{entry.item} <span className="inline-dot">·</span> {entry.area}</span><span>{entry.remaining > 0 ? `${entry.remaining} to assign` : entry.reserved ? 'Set aside' : 'Complete'}</span></div>
       <div className="progress" role="img" aria-label={`${entry.delivered} delivered, ${entry.reserved} reserved, ${entry.remaining} still needed`}>
         <span style={{ width: `${100 * entry.delivered / progress}%` }} />
         <span style={{ width: `${100 * entry.reserved / progress}%` }} />
       </div>
+      <div className="request-notes"><RequestNotes entry={entry} /></div>
     </article>
   );
 }
@@ -157,8 +189,9 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
       ? [entry.volunteer, stockById.get(entry.stockId).name, requestsById.get(entry.requestId).name, requestsById.get(entry.requestId).item]
       : [entry.name, entry.area, entry.item];
     const matchesSearch = values.some((value) => value.toLowerCase().includes(search.trim().toLowerCase()));
-    return matchesSearch && (type !== 'pickups' || filter === 'All statuses' || entry.status === filter);
+    return matchesSearch && (type !== 'pickups' || filter === 'All statuses' || pickupStatus(entry) === filter);
   });
+  if (type === 'pickups') entries.sort((a, b) => Number(pickupNeedsAttention(b)) - Number(pickupNeedsAttention(a)));
   return (
     <>
       <div className="view-heading">
@@ -179,7 +212,8 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
         {entries.length ? (
           <ul className="records-list">
             {entries.map((entry) => type === 'pickups'
-              ? <PickupRow key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)} busy={busy} perform={perform} />
+              ? <PickupRow key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
+                busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
               : <RecordRow key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })} />)}
           </ul>
         ) : <Empty title={search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
@@ -197,27 +231,41 @@ function RecordRow({ entry, type, onEdit }) {
       <div className="record-main"><strong>{entry.name}</strong><span><MapPin size={13} /> {entry.area} <span className="inline-dot">·</span> {entry.item}</span></div>
       {type === 'requests' && <Priority priority={entry.priority} />}
       <div className="record-quantity">
-        <strong>{type === 'stock' ? entry.available : entry.remaining} {type === 'stock' ? 'available' : 'still needed'}</strong>
+        <strong>{type === 'stock' ? entry.available : entry.remaining} {type === 'stock' ? 'available' : 'to assign'}</strong>
         <span>{type === 'stock' ? `${entry.quantity} received` : `${entry.delivered} delivered · ${entry.reserved} reserved · ${entry.quantity} requested`}</span>
+        {type === 'requests' && <RequestNotes entry={entry} />}
       </div>
       <Button icon={Pencil} aria-label={`Edit ${entry.item.toLowerCase()} for ${entry.name}`} onClick={onEdit}>Edit</Button>
     </li>
   );
 }
 
-function PickupRow({ entry, source, request, busy, perform }) {
+function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
+  const status = pickupStatus(entry);
+  const match = { source, request, quantity: entry.quantity };
   return (
     <li className="record-row pickup-row">
       <ItemIcon item={request.item} />
       <div className="record-main">
-        <strong>{entry.quantity} {request.item.toLowerCase()} <span className="inline-dot">·</span> {entry.volunteer}</strong>
+        <strong>{entry.quantity} {request.item.toLowerCase()}{entry.status !== 'open' && <> <span className="inline-dot">·</span> {entry.volunteer}</>}</strong>
         <span>{source.name} <ArrowRight size={13} /> {request.name}</span>
+        {entry.status === 'claimed' && entry.pickupBy && <span className={entry.missed ? 'time-overdue' : undefined}>
+          {entry.missed ? 'Pickup was due' : 'Pick up by'} <ScheduleTime at={entry.pickupBy} />
+        </span>}
+        {request.neededBy && entry.status !== 'released' && entry.status !== 'delivered' && <Deadline request={request} />}
       </div>
-      <Pill tone={statusColors[entry.status]} dot>{statusNames[entry.status]}</Pill>
+      <Pill tone={statusColors[status]} dot>{statusNames[status]}</Pill>
       <div className="pickup-actions">
         {entry.status === 'claimed' && <>
-          <Button variant="quiet" disabled={busy} onClick={() => perform('release', entry)}>Release</Button>
+          {entry.missed
+            ? <Button variant="primary" disabled={busy} onClick={() => perform('reopen', entry)}>Reopen pickup</Button>
+            : <Button variant="quiet" disabled={busy} onClick={() => perform('release', entry)}>Release</Button>}
           <Button icon={Truck} disabled={busy} onClick={() => perform('collect', entry)}>Mark collected</Button>
+        </>}
+        {entry.status === 'open' && <>
+          <Button variant="quiet" disabled={busy} onClick={() => perform('free-items', entry)}>Return items to stock</Button>
+          {isDemo && <Button disabled={busy} onClick={() => open({ kind: 'race', match, pickup: entry })}>Try two volunteers</Button>}
+          <Button variant="primary" disabled={busy} onClick={() => open({ kind: 'claim', match, pickup: entry })}>Take over</Button>
         </>}
         {entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => perform('deliver', entry)}>Mark delivered</Button>}
         {(entry.status === 'released' || entry.status === 'delivered') && <Timestamp at={entry.updatedAt} />}
@@ -230,6 +278,7 @@ const activityIcons = {
   'add-stock': [Package, 'purple'], 'edit-stock': [Pencil, 'purple'],
   'add-request': [Building2, 'peach'], 'edit-request': [ClipboardList, 'peach'],
   claim: [HeartHandshake, 'purple'], collect: [Truck, 'blue'], deliver: [Check, 'mint'], release: [RefreshCw, 'neutral'],
+  reopen: [RefreshCw, 'peach'], 'claim-reopened': [HeartHandshake, 'purple'], 'free-items': [Package, 'neutral'],
 };
 
 function ActivityRows({ entries }) {
