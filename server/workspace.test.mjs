@@ -210,3 +210,60 @@ test('collect, deliver and release preserve demand and inventory totals', async 
   assert.deepEqual(state.stock.find((entry) => entry.id === 's2').available, 12);
   assert.equal(state.activity[0].kind, 'deliver');
 });
+
+test(`a short delivery reopens demand and returns restore stock only once · ${store.mode}`, async () => {
+  const { id, workspace } = await newDemo();
+  const jacketStock = (state) => state.stock.find((entry) => entry.id === 's2');
+  const jacketRequest = (state) => state.requests.find((entry) => entry.id === 'n2');
+  const pickup = (state) => state.pickups.find((entry) => entry.id === 'p4');
+  assert.equal((await action(id, command('collect', { targetId: 'p4' }))).statusCode, 200);
+  assert.equal((await action(id, command('deliver', { targetId: 'p4', received: 9 }))).statusCode, 400);
+
+  const reports = [5, 6].map((received) => command('deliver', { targetId: 'p4', received }));
+  const staleReports = simultaneousReads();
+  const results = await Promise.all(reports.map((report) => action(id, report, staleReports)));
+  assert.deepEqual(results.map((result) => result.statusCode).sort(), [200, 409]);
+  const accepted = results.find((result) => result.statusCode === 200);
+  const recorded = JSON.parse(accepted.body).workspace;
+  const received = pickup(recorded).received;
+  const missing = 8 - received;
+  assert.equal(pickup(recorded).unaccounted, missing);
+  assert.equal(jacketRequest(recorded).remaining, jacketRequest(workspace).remaining + missing);
+  assert.equal(jacketRequest(recorded).deliveredOnTime, jacketRequest(workspace).deliveredOnTime + received);
+  assert.equal(jacketStock(recorded).available, jacketStock(workspace).available);
+  assert.equal(recorded.matches.filter((match) => match.requestId === 'n2').reduce((total, match) => total + match.quantity, 0),
+    jacketRequest(recorded).remaining);
+  const recordedAgain = await action(id, command('deliver', { targetId: 'p4', received }));
+  assert.equal(JSON.parse(recordedAgain.body).workspace.version, recorded.version);
+
+  assert.equal((await action(id, command('return-items', { targetId: 'p4', totalReturned: missing + 1 }))).statusCode, 409);
+  const staleReturns = simultaneousReads();
+  const returns = await Promise.all([1, 1].map((totalReturned) => action(id, command('return-items', { targetId: 'p4', totalReturned }), staleReturns)));
+  assert.deepEqual(returns.map((result) => result.statusCode), [200, 200]);
+  for (const result of returns) {
+    const state = JSON.parse(result.body).workspace;
+    assert.equal(state.version, recorded.version + 1);
+    assert.equal(jacketStock(state).available, jacketStock(workspace).available + 1);
+    assert.equal(pickup(state).unaccounted, missing - 1);
+  }
+  const finalReturn = await action(id, command('return-items', { targetId: 'p4', totalReturned: missing }));
+  const final = JSON.parse(finalReturn.body).workspace;
+  assert.equal(pickup(final).unaccounted, 0);
+  assert.equal(jacketStock(final).available, jacketStock(workspace).available + missing);
+  assert.equal(pickup(final).updatedAt, pickup(recorded).updatedAt);
+  assert.equal(jacketRequest(final).remaining, jacketRequest(recorded).remaining);
+  assert.equal((await action(id, command('return-items', { targetId: 'p4', totalReturned: 1 }))).statusCode, 409);
+});
+
+test('a shelter that received nothing still needs the whole pickup', () => {
+  const now = '2026-01-01T15:00:00.000Z';
+  const demo = initialWorkspace('demo', now);
+  const recorded = applyCommand(demo, command('deliver', { targetId: 'p3', received: 0 }), now);
+  const view = workspaceView(recorded, 'test', now);
+  const request = view.requests.find((entry) => entry.id === 'n3');
+  assert.equal(request.delivered, 0);
+  assert.equal(request.reserved, 0);
+  assert.equal(request.remaining, request.quantity);
+  assert.equal(view.pickups.find((entry) => entry.id === 'p3').unaccounted, 12);
+  assert.equal(view.stock.find((entry) => entry.id === 's3').available, 24);
+});

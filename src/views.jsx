@@ -9,7 +9,7 @@ import { Button, Empty, IconBox, ItemIcon, Pill, Priority, ScheduleTime, Select,
 const itemTypes = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const displayNumber = (value) => new Intl.NumberFormat('en-IN').format(value);
 const pickupStatus = (entry) => entry.missed ? 'missed' : entry.status;
-const pickupNeedsAttention = (entry) => entry.missed || entry.status === 'open';
+const pickupNeedsAttention = (entry) => entry.missed || entry.status === 'open' || entry.unaccounted > 0;
 
 export function Dashboard({ workspace, go, open }) {
   const { stock, requests, pickups, activity } = workspace;
@@ -18,6 +18,7 @@ export function Dashboard({ workspace, go, open }) {
   const active = pickups.filter((entry) => entry.status === 'claimed' || entry.status === 'in_transit');
   const missed = pickups.filter((entry) => entry.missed).length;
   const reopened = pickups.filter((entry) => entry.status === 'open').length;
+  const unaccounted = pickups.reduce((total, entry) => total + entry.unaccounted, 0);
   const delivered = requests.reduce((total, entry) => total + entry.delivered, 0);
   const unclaimed = openRequests.reduce((total, entry) => total + entry.remaining, 0);
   const points = new Set(stock.map((entry) => JSON.stringify([entry.name, entry.area]))).size;
@@ -54,6 +55,11 @@ export function Dashboard({ workspace, go, open }) {
           {missed > 0 && reopened > 0 && <span aria-hidden="true"> · </span>}
           {reopened > 0 && <strong>{reopened} {reopened === 1 ? 'pickup needs a volunteer' : 'pickups need volunteers'}</strong>}
         </p>
+        <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
+      </section>}
+      {unaccounted > 0 && <section className="pickup-alert" aria-label="Items still to account for">
+        <IconBox icon={Package} tone="peach" />
+        <p><strong>{displayNumber(unaccounted)} {unaccounted === 1 ? 'item' : 'items'} still to account for</strong></p>
         <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
       </section>}
 
@@ -205,7 +211,7 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
           <label className="search"><Search size={17} aria-hidden="true" /><input aria-label={`Search ${info.title.toLowerCase()}`} type="search" placeholder="Search by name or item…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           {type === 'pickups' && <Select aria-label="Filter pickups by status" value={filter} onChange={(event) => setFilter(event.target.value)}>
             <option>All statuses</option>
-            {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{value === 'delivered' ? 'Delivery recorded' : label}</option>)}
           </Select>}
           <span className="record-count">{entries.length} {entries.length === 1 ? 'entry' : 'entries'}</span>
         </div>
@@ -243,6 +249,7 @@ function RecordRow({ entry, type, onEdit }) {
 function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
   const status = pickupStatus(entry);
   const match = { source, request, quantity: entry.quantity };
+  const short = status === 'delivered' && entry.received < entry.quantity;
   return (
     <li className="record-row pickup-row">
       <ItemIcon item={request.item} />
@@ -253,8 +260,14 @@ function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
           {entry.missed ? 'Pickup was due' : 'Pick up by'} <ScheduleTime at={entry.pickupBy} />
         </span>}
         {request.neededBy && entry.status !== 'released' && entry.status !== 'delivered' && <Deadline request={request} />}
+        {short && <span>{entry.received} of {entry.quantity} received
+          {entry.returned > 0 && <> <span className="inline-dot">·</span> {entry.returned} returned</>}
+        </span>}
+        {entry.unaccounted > 0 && <span className="time-overdue">{entry.unaccounted} still to account for</span>}
       </div>
-      <Pill tone={statusColors[status]} dot>{statusNames[status]}</Pill>
+      <Pill tone={short ? 'peach' : statusColors[status]} dot>
+        {short ? entry.received === 0 ? 'None received' : 'Partly delivered' : statusNames[status]}
+      </Pill>
       <div className="pickup-actions">
         {entry.status === 'claimed' && <>
           {entry.missed
@@ -267,7 +280,8 @@ function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
           {isDemo && <Button disabled={busy} onClick={() => open({ kind: 'race', match, pickup: entry })}>Try two volunteers</Button>}
           <Button variant="primary" disabled={busy} onClick={() => open({ kind: 'claim', match, pickup: entry })}>Take over</Button>
         </>}
-        {entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => perform('deliver', entry)}>Mark delivered</Button>}
+        {entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => open({ kind: 'delivery', match, pickup: entry })}>Record delivery</Button>}
+        {entry.unaccounted > 0 && <Button disabled={busy} onClick={() => open({ kind: 'return', match, pickup: entry })}>Record return</Button>}
         {(entry.status === 'released' || entry.status === 'delivered') && <Timestamp at={entry.updatedAt} />}
       </div>
     </li>
@@ -279,6 +293,7 @@ const activityIcons = {
   'add-request': [Building2, 'peach'], 'edit-request': [ClipboardList, 'peach'],
   claim: [HeartHandshake, 'purple'], collect: [Truck, 'blue'], deliver: [Check, 'mint'], release: [RefreshCw, 'neutral'],
   reopen: [RefreshCw, 'peach'], 'claim-reopened': [HeartHandshake, 'purple'], 'free-items': [Package, 'neutral'],
+  'return-items': [Package, 'mint'],
 };
 
 function ActivityRows({ entries }) {

@@ -51,10 +51,11 @@ function counts(workspace) {
   const delivered = new Map();
   for (const pickup of workspace.pickups) {
     if (pickup.status === 'released') continue;
-    stockUsed.set(pickup.stockId, (stockUsed.get(pickup.stockId) ?? 0) + pickup.quantity);
-    requestUsed.set(pickup.requestId, (requestUsed.get(pickup.requestId) ?? 0) + pickup.quantity);
+    stockUsed.set(pickup.stockId, (stockUsed.get(pickup.stockId) ?? 0) + pickup.quantity - (pickup.returned ?? 0));
+    const covered = pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : pickup.quantity;
+    requestUsed.set(pickup.requestId, (requestUsed.get(pickup.requestId) ?? 0) + covered);
     if (pickup.status === 'delivered') {
-      delivered.set(pickup.requestId, (delivered.get(pickup.requestId) ?? 0) + pickup.quantity);
+      delivered.set(pickup.requestId, (delivered.get(pickup.requestId) ?? 0) + covered);
     }
   }
   return { stockUsed, requestUsed, delivered };
@@ -127,7 +128,10 @@ function planMatches(stock, requests) {
 
 export function workspaceView(workspace, storage, now = new Date().toISOString()) {
   const { stockUsed, requestUsed, delivered } = counts(workspace);
-  const pickups = workspace.pickups.map((entry) => ({ ...entry, missed: missedPickup(entry, now) }));
+  const pickups = workspace.pickups.map((entry) => ({
+    ...entry, missed: missedPickup(entry, now),
+    unaccounted: entry.status === 'delivered' ? entry.quantity - (entry.received ?? entry.quantity) - (entry.returned ?? 0) : 0,
+  }));
   const pickupsByRequest = new Map();
   for (const pickup of pickups) {
     if (!pickupsByRequest.has(pickup.requestId)) pickupsByRequest.set(pickup.requestId, []);
@@ -140,7 +144,7 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
     const committed = requestUsed.get(entry.id) ?? 0;
     const deliveries = pickupsByRequest.get(entry.id) ?? [];
     const deliveredOnTime = entry.neededBy ? deliveries.reduce((sum, pickup) =>
-      sum + (pickup.status === 'delivered' && pickup.updatedAt <= entry.neededBy ? pickup.quantity : 0), 0) : null;
+      sum + (pickup.status === 'delivered' && pickup.updatedAt <= entry.neededBy ? (pickup.received ?? pickup.quantity) : 0), 0) : null;
     const needsVolunteer = deliveries.reduce((sum, pickup) =>
       sum + (pickup.missed || pickup.status === 'open' ? pickup.quantity : 0), 0);
     return {
@@ -209,7 +213,6 @@ function findRow(rows, id, label) {
 
 const transitions = {
   collect: { from: 'claimed', to: 'in_transit', verb: 'collected', prep: 'for' },
-  deliver: { from: 'in_transit', to: 'delivered', verb: 'delivered', prep: 'to' },
   release: { from: 'claimed', to: 'released', verb: 'released', prep: 'for' },
 };
 
@@ -311,8 +314,34 @@ export function applyCommand(workspace, command, now) {
         : `${pickup.quantity} ${request.item.toLowerCase()} set aside for ${request.name} are available again.`;
       break;
     }
+    case 'deliver': {
+      const pickup = findRow(next.pickups, command.targetId, 'Pickup');
+      const received = Object.hasOwn(command, 'received') ? quantity(command.received, 0) : pickup.quantity;
+      if (received > pickup.quantity) throw new DomainError(`Enter a number from 0 to ${pickup.quantity}.`);
+      if (pickup.status === 'delivered' && (pickup.received ?? pickup.quantity) === received) return workspace;
+      if (pickup.status !== 'in_transit') throw new DomainError('This pickup has already changed. Check its current status.', 409);
+      const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      pickup.status = 'delivered';
+      pickup.received = received;
+      pickup.updatedAt = now;
+      message = `${pickup.volunteer} recorded ${received} of ${pickup.quantity} ${request.item.toLowerCase()} received by ${request.name}.`;
+      break;
+    }
+    case 'return-items': {
+      const pickup = findRow(next.pickups, command.targetId, 'Pickup');
+      if (pickup.status !== 'delivered' || pickup.received === undefined) throw new DomainError('This delivery has no items to return.', 409);
+      const totalReturned = quantity(command.totalReturned, 1);
+      const alreadyReturned = pickup.returned ?? 0;
+      if (totalReturned === alreadyReturned) return workspace;
+      if (totalReturned < alreadyReturned || totalReturned > pickup.quantity - pickup.received) {
+        throw new DomainError('The return total has changed or is too high. Check the current pickup.', 409);
+      }
+      const source = findRow(next.stock, pickup.stockId, 'Collection point stock');
+      pickup.returned = totalReturned;
+      message = `${source.name} received ${totalReturned - alreadyReturned} returned ${source.item.toLowerCase()}.`;
+      break;
+    }
     case 'collect':
-    case 'deliver':
     case 'release': {
       const pickup = findRow(next.pickups, command.targetId, 'Pickup');
       const transition = transitions[command.type];

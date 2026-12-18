@@ -102,6 +102,36 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
   );
 }
 
+export function HandoffDialog({ modal, onClose, submit, busy, error }) {
+  const { pickup, match } = modal;
+  const isReturn = modal.kind === 'return';
+  const returned = pickup.returned ?? 0;
+  const maximum = isReturn ? returned + pickup.unaccounted : pickup.quantity;
+  return (
+    <Dialog title={isReturn ? 'Record returned items' : 'Record delivery'} onClose={onClose} busy={busy}>
+      <MatchSummary match={match} />
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const amount = event.currentTarget.elements.amount.valueAsNumber;
+        const command = isReturn ? { type: 'return-items', totalReturned: amount } : { type: 'deliver', received: amount };
+        submit({ ...command, targetId: pickup.id },
+          isReturn ? 'Returned items are available again.' : 'Delivery recorded. The plan is up to date.');
+      }}>
+        <label>{isReturn ? 'Total returned to this collection point' : 'How many items did the shelter receive?'}
+          <input name="amount" type="number" inputMode="numeric" required autoFocus
+            min={isReturn ? returned + 1 : 0} max={maximum} aria-describedby="handoff-hint" />
+        </label>
+        <p className="form-hint" id="handoff-hint">{isReturn
+          ? `${returned} already recorded. Include these when entering the total returned so far.`
+          : 'If fewer items arrived, the shelter’s remaining need goes back into the plan. Items become available again when their return is recorded.'}</p>
+        <ErrorMessage message={error} />
+        <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : isReturn ? 'Save return' : 'Save delivery'}</Button></div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function RaceDialog({ modal, onClose, run, busy, results, onPickups, error }) {
   const outcomes = results || [];
   const winnerCount = outcomes.filter((entry) => entry.success).length;

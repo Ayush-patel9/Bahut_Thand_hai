@@ -7,7 +7,7 @@ import {
 import '@fontsource-variable/manrope';
 import './styles.css';
 import { Activity, Dashboard, Registry } from './views.jsx';
-import { ClaimDialog, EntryDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
+import { ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
 
 const pages = [
@@ -115,11 +115,13 @@ function exportCsv(workspace) {
   const stock = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requests = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = [
-    ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)'],
+    ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)',
+      'Received by shelter', 'Returned to collection point', 'Still to account for'],
     ...workspace.pickups.map((pickup) => {
       const destination = requests.get(pickup.requestId);
       return [pickup.status === 'open' ? '' : pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name,
-        destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, destination.neededBy];
+        destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, destination.neededBy,
+        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted];
     }),
   ];
   const address = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -218,10 +220,10 @@ function App() {
         if (inDialog) close();
         setToast({ message: success });
       } catch (error) {
-        const staleClaim = error.status === 409 && (command.type === 'claim' || command.type === 'claim-reopened');
+        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items'].includes(command.type);
         if (error.status === 409) await refresh(session.id).catch(() => {});
-        if (staleClaim) close();
-        if (inDialog && !staleClaim) setDialogError(error.message);
+        if (stalePickup) close();
+        if (inDialog && !stalePickup) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
       }
     });
@@ -322,7 +324,7 @@ function App() {
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
             <Registry key={page} type={page} workspace={workspace} go={go} open={open} busy={busy}
               perform={(type, pickup) => submit({ type, targetId: pickup.id }, {
-                release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.', deliver: 'Delivery recorded.',
+                release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.',
                 reopen: 'Pickup reopened. The items are still set aside for the shelter.', 'free-items': 'Items returned to available stock.',
               }[type], false)}
               exportPickups={() => exportCsv(workspace)} />
@@ -332,6 +334,7 @@ function App() {
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
