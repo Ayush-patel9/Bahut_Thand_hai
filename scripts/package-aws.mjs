@@ -1,0 +1,16 @@
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+
+const target = '.deploy/lambda';
+const manifest = JSON.parse(await readFile('package.json', 'utf8'));
+const lockfile = JSON.parse(await readFile('package-lock.json', 'utf8'));
+await mkdir(target, { recursive: true });
+await cp('server', `${target}/server`, { recursive: true, filter: (name) => !name.endsWith('.test.mjs') });
+await cp('dist', `${target}/dist`, { recursive: true });
+const runtimeDependencies = Object.fromEntries(
+  ['@aws-sdk/client-dynamodb', '@aws-sdk/lib-dynamodb'].map((name) => [
+    name, lockfile.packages[`node_modules/${name}`].version,
+  ]),
+);
+await writeFile(`${target}/package.json`, JSON.stringify({
+  name: manifest.name, version: manifest.version, private: true, type: 'module', dependencies: runtimeDependencies,
+}, null, 2));

@@ -1,0 +1,35 @@
+import { createServer } from 'node:http';
+import { api, json, MAX_BODY } from './api.mjs';
+import { makeStore } from './store.mjs';
+import { staticResponse } from './static.mjs';
+
+const store = makeStore();
+
+const server = createServer(async (request, response) => {
+  try {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    let result;
+    if (path.startsWith('/api/')) {
+      const chunks = [];
+      let length = 0;
+      for await (const chunk of request) {
+        length += chunk.length;
+        if (length <= MAX_BODY) chunks.push(chunk);
+      }
+      result = length <= MAX_BODY
+        ? await api({ method: request.method, path, body: Buffer.concat(chunks).toString() }, store)
+        : json(413, { error: 'This request is too large.' });
+    } else {
+      result = await staticResponse(path, request.method);
+    }
+    response.writeHead(result.statusCode, result.headers).end(result.body);
+  } catch (error) {
+    console.error(error);
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  }
+});
+
+server.listen(Number(process.env.PORT || 8787), '127.0.0.1', () => {
+  console.log(`WarmRoute API on http://127.0.0.1:${server.address().port} · ${store.mode}`);
+});

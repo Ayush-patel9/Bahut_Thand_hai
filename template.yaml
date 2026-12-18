@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: WarmRoute winter donation coordination
+
+Resources:
+  WorkspaceTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  WarmRouteApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  WarmRouteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs22.x
+      Handler: server/lambda.handler
+      CodeUri: .deploy/lambda/
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          WARMROUTE_TABLE: !Ref WorkspaceTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !GetAtt WorkspaceTable.Arn
+      Events:
+        App:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WarmRouteApi
+
+Outputs:
+  AppUrl:
+    Description: WarmRoute application URL
+    Value: !Sub 'https://${WarmRouteApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'

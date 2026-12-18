@@ -1,0 +1,5 @@
+# Artwork credit
+
+OpenAI’s built-in ImageGen generated the dashboard artwork. The selected output was resized and saved to `public/winter-donations.webp`.
+
+> Create a wide aspect 3:2 editorial illustration for the right side of the WarmRoute winter donation dashboard hero. A kraft cardboard donation box with a single white heart symbol on the front, a stack of neatly folded plum and lavender winter blankets tucked inside and draped over one edge, and a terracotta scarf tucked on the right. Slightly isometric three-quarter view, centered close grouping with plenty of surrounding negative space, no clipping. Screen-printed texture, boutique editorial art, softly shaded tactile paper and wool, restrained palette of lilac, dark aubergine, amber and warm beige. The solid flat background is a very pale lavender #F0EBFC with no horizon, only soft small ground shadow plus a few subtle lavender four-point stars. Entire background edges visually uniform. No people, no text or letters, no border, no interface.

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.deploy/
+.aws-sam/
+.warmroute/
+.DS_Store
+.env*
+samconfig.toml

@@ -1,0 +1,17 @@
+import { api } from './api.mjs';
+import { makeStore } from './store.mjs';
+import { staticResponse } from './static.mjs';
+
+const store = makeStore();
+
+export async function handler(event) {
+  const path = event.rawPath;
+  const method = event.requestContext.http.method;
+  if (path.startsWith('/api/')) {
+    const body = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : event.body;
+    return api({ method, path, body }, store);
+  }
+  const response = await staticResponse(path, method);
+  if (!Buffer.isBuffer(response.body)) return response;
+  return { ...response, body: response.body.toString('base64'), isBase64Encoded: true };
+}
