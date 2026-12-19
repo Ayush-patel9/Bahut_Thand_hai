@@ -49,7 +49,7 @@ async function drive() {
 
 
 import { mapHeaders, fingerprint } from './records.mjs';
-import { previewImport } from './domain.mjs';
+import { initialWorkspace, previewImport } from './domain.mjs';
 
 const when = (hours) => new Date(Date.now() + hours * 3600000 + 5.5 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
 const stockRow = (n, extra = {}) => ({ name: `Depot ${n}`, area: `Area ${n}`, item: 'Blankets', quantity: String(10 + n), inspected: 'yes', ...extra });
@@ -112,6 +112,15 @@ test('request rows need real deadlines and priorities', async () => {
   const undated = view.requests.find((r) => r.name === 'Shelter 5');
   assert.deepEqual([undated.priority, undated.neededBy], ['Normal', null]);
   assert.equal(view.requests.find((r) => r.name === 'Shelter 6').neededBy, '2099-12-25T04:00:00.000Z', 'dates are read as IST');
+});
+
+test('impossible calendar dates and clock times are rejected instead of rolling into the next month', () => {
+  const now = new Date().toISOString();
+  const bad = ['31/02/2099 10:00', '2099-02-29', '2099-04-31 09:00', '2099-13-01', '00/01/2099', '2099-12-25 24:00', '2099-12-25 10:60', '2099-02-30T10:00:00Z'];
+  const good = ['29/02/2096 10:00', '2096-02-29', '2099-12-31 23:59', '2099-04-30T10:00:00+05:30'];
+  const preview = previewImport(initialWorkspace('empty', now), 'requests', [...bad, ...good].map((neededBy, n) => requestRow(n, { neededBy })), {}, now);
+  assert.deepEqual(preview.rows.map((r) => r.status), [...bad.map(() => 'error'), ...good.map(() => 'ok')]);
+  for (const row of preview.rows.slice(0, bad.length)) assert.match(row.errors.join(' '), /real date/);
 });
 
 test('duplicates are flagged inside the file and against existing records, and skipped unless allowed', async () => {

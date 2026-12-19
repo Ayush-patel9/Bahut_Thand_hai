@@ -91,16 +91,30 @@ export function fingerprint(kind, rows) {
 
 const FORMULA = /^[=+@]|^-(?![\d.])/;
 // "2026-12-21 18:00" is read as Indian Standard Time, the zone the rest of the app works in.
+function realDate(year, month, day, hour, minute) {
+  const [y, m, d, h, min] = [year, month, day, hour, minute].map(Number);
+  if (h > 23 || min > 59 || m < 1 || m > 12 || d < 1) return false;
+  return d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
 function parseTime(value, now) {
   const raw = text(value);
   if (!raw) return null;
+  let parts = null;
   let iso = null;
   let match;
-  if ((match = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/))) iso = `${match[1]}-${match[2]}-${match[3]}T${String(match[4] ?? 23).padStart(2, '0')}:${match[5] ?? '59'}:00+05:30`;
-  else if ((match = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?$/))) iso = `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}T${String(match[4] ?? 23).padStart(2, '0')}:${match[5] ?? '59'}:00+05:30`;
-  else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) iso = raw;
+  if ((match = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/))) parts = [match[1], match[2], match[3], match[4], match[5]];
+  else if ((match = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2}))?$/))) parts = [match[3], match[2], match[1], match[4], match[5]];
+  else if ((match = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/))) {
+    if (realDate(match[1], match[2], match[3], match[4], match[5])) iso = raw;
+  }
+  if (parts) {
+    const [year, month, day, hour = '23', minute = '59'] = parts;
+    // Date.parse rolls 31/02 over into March, so a typo would silently become a different deadline.
+    if (realDate(year, month, day, hour, minute)) iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}T${hour.padStart(2, '0')}:${minute}:00+05:30`;
+  }
   const ms = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(ms)) throw new Error('Use a date like 2026-12-21 18:00 (IST).');
+  if (!Number.isFinite(ms)) throw new Error('Use a real date like 2026-12-21 18:00 (IST).');
   const result = new Date(ms).toISOString();
   if (result <= now) throw new Error('The deadline has already passed.');
   return result;
