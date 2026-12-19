@@ -1,6 +1,77 @@
 # WarmRoute
 
-WarmRoute is a winter donation workspace for student-led volunteer groups. A coordinator can record donated blankets, jackets, sweaters, and winter kits, see what nearby shelters still need, and assign pickups through delivery.
+A winter drive coordinator can see who has each bundle, what each shelter still needs, and where a volunteer can help. If a shelter calls after collection, the coordinator can split the load between the original shelter, one confirmed alternate and the collection point. Each receipt or physical return is recorded separately.
+
+## Start locally
+
+Use Node.js 22+ and npm. From the repository root in a POSIX shell run
+
+```sh
+unset WARMROUTE_TABLE DYNAMODB_ENDPOINT WARMROUTE_STORAGE WARMROUTE_DATABASE_LABEL
+npm ci
+npm run dev
+```
+
+Open [the local app](http://localhost:5173/). The first visit creates a fictional Delhi NCR drive. **Share → New demo** resets the story in a new workspace. **Share → New blank workspace** starts with no records. A workspace link grants editing access to anyone who can reach that server. Use aliases and keep beneficiary and contact details out of the demo. Keep the URL out of recordings.
+
+The development command starts local ExtendDB with persistent data in `.warmroute/workspaces.sqlite`. Stop with Ctrl-C and restart the same command to reopen the drive. For a single-process JSON store use `WARMROUTE_STORAGE=file npm run dev`. The built app runs with `npm run build` followed by `npm start` at [port 8787](http://127.0.0.1:8787/), using files by default. The stores are independent.
+
+## Record the 24-sweater demo in 2 minutes 50 seconds
+
+Start a fresh demo. Open the same link in a second browser profile and keep **Pickups** ready. Choose pickup times roughly 30 minutes ahead, before the three-hour sweater deadline. Only the demo workspace has the race controls.
+
+| Time | What to show |
+| --- | --- |
+| 0:00–0:15 | In **What the drive needs**, preview 12 extra sweaters. The proposed 14 for Seva and 10 for Asha become 21 and 15. Close the preview. Actual stock stays at 24. |
+| 0:15–0:40 | Click **24 ready to assign** on Sweaters. In the plan choose Seva's 14 for the race. Click **Try two volunteers**, set a cutoff and **Send both claims**. Read the winning alias from the screen. The requests return 200 and 409 in the tested race. |
+| 0:40–0:58 | **Review next pickup** opens Asha's 10. Enter the other alias, set a cutoff and confirm. In **Pickups**, mark only the 14 collected. All 24 are held and 14 are on board. |
+| 0:58–1:35 | Another group covered 22 of Seva's 28. On the 14-unit row choose **Change delivery**, enter **6**, and choose Asha. Show 6 kept, 8 redirected and 0 due back. Confirm the simulated calls with both shelters and the driver, then save. Refresh the second browser with ↻. The first driver still holds 14. |
+| 1:35–2:05 | **Record delivery** separately for 6 and 8. Collect and record the other 10. Seva has 6, Asha has 18 and needs 2. The drive has recorded 60 delivered items including its initial 36. |
+| 2:05–2:32 | Show the local ExtendDB storage indicator, the conditional version check in `server/store.mjs`, and the successful SAM build and packaged handler check from the commands below. Identify the database as local. |
+| 2:32–2:50 | On Overview, click **2 more needed** for sweaters. Copy the collection draft. At fixed revised demand of 26, the split served 24 in this simulation. The original trip could have handed over 16 with eight to bring back. |
+
+The other action counts separate stock ready for assignment, missed or reopened pickups and outstanding returns. A pending return can overlap a supply gap. Check it before requesting more. Drivers and shelters must confirm fit, capacity and travel themselves. The planner uses exact item and locality text, priority, deadlines and proportional coverage. A collected pickup can be revised once. The retained CSV snapshot includes leg IDs, original request and actual returns. See the [full project report](PROJECT_REPORT.md) for edge cases, APIs, test evidence and the jacket recovery demo.
+
+## Verify locally
+
+Run with cloud table and custom endpoint variables unset as above. These commands use temporary data.
+
+```sh
+npm test
+WARMROUTE_STORAGE=file npm test
+npm run build
+node scripts/warmroute-checks.mjs
+node scripts/local-checks.mjs
+```
+
+On 19 December 2026 IST, 18 tests passed per adapter, including forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
+
+```sh
+browser_tools=$(mktemp -d)
+npm install --prefix "$browser_tools" playwright@1.66.1
+PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs" node scripts/browser-checks.mjs
+```
+
+The Chrome checks run the built app at 360, 820 and 1280 pixels, print a temporary screenshot directory and remove the test database. The tests include two independent users, a lost response after commit, old dialogs, a failed fetch and cumulative returns.
+
+## Architecture and AWS evidence
+
+The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permission on its DynamoDB table.
+
+With SAM CLI installed, reproduce the local package check using
+
+```sh
+npm run package:aws
+sam validate --region ap-south-1
+sam build
+node scripts/package-checks.mjs
+```
+
+SAM CLI 1.175.0 validated and built the template. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. Docker was unavailable for container invocation. Live cloud deployment requires separate account and target authorization. Follow the [deployment procedure](PROJECT_REPORT.md#aws-deployment-workflow) only after approval.
+
+## Short submission write-up
+
+WarmRoute helps student volunteers coordinate a winter drive when two people claim the same bundle or a shelter changes its needs mid-trip. A shared plan balances scarce donations by priority, deadline and existing coverage. A losing volunteer can review another task. A coordinator can redirect a collected load and account for each receipt and return. In our fictional 24-sweater run, the team recorded six at Seva and 18 at Asha, leaving two still needed. We tested conditional writes locally through the AWS SDK and ExtendDB and built the API Gateway, Lambda and DynamoDB application with AWS SAM.
 
 ## Problem selected
 
@@ -15,72 +86,8 @@ WarmRoute is a winter donation workspace for student-led volunteer groups. A coo
 | Clear Air Window | A credible comparison needs suitable station coverage, timely readings, and clear handling of uncertainty. |
 | Andaaz Se | Hindi and mixed-language transcription plus alignment with cooking actions add recording, processing, and evaluation work. |
 
-The demo shows a short supply split between shelters and a missed pickup reopened for a replacement. Two volunteers can try to take over the same pickup. The datastore accepts one claim and WarmRoute reports the other as blocked.
 
-## Run locally
-
-With Node.js 22+ and npm installed, run the following from the repository root.
-
-```sh
-npm ci
-npm run dev
-```
-
-Open [WarmRoute locally](http://localhost:5173/). The first visit creates a demo workspace. Choose **Share → New blank workspace** to enter your own records. The same workspace link opens the same data in another browser on this server, and anyone with the link can edit it.
-
-The dev command starts AWS-maintained [ExtendDB](https://github.com/ExtendDB/extenddb) automatically and persists data to the ignored `.warmroute/workspaces.sqlite` file. It uses the same AWS SDK calls and conditional writes as the cloud deployment. Node runs the API and Vite serves the development frontend. A single-process file adapter is available with `WARMROUTE_STORAGE=file npm run dev`.
-
-```sh
-npm test
-npm run build
-```
-
-The tests run against an isolated ExtendDB instance in memory by default. They cover deadline order, simultaneous claims, missed pickup recovery, partial and missed deliveries, and duplicate return reports.
-
-## What works
-
-- **Collection points and shelter requests.** Log stock and set a priority and optional needed-by time for each request. Older records can be used as-is or given a deadline.
-- **Delivery plan.** Higher priorities come first. Within a priority, upcoming deadlines come before overdue or undated requests. For the same item, priority, and deadline, the planner shares scarce stock based on request sizes and what each shelter already has delivered or set aside. It prefers collection points in the same area. The workspace shows remaining gaps and deliveries recorded by the deadline. [Gralla et al. on aid delivery priorities](https://doi.org/10.1111/poms.12110) · [Sengul Orgut et al. on equitable donation allocation](https://doi.org/10.1016/j.ejor.2018.02.017)
-- **Missed pickups.** The volunteer’s pick-up-by time is set when the pickup is claimed. If the items are still waiting after that time, the coordinator can reopen the pickup while keeping the items set aside for the same shelter. A replacement can take it over, or the coordinator can return the items to available stock. [Shi et al. on volunteer dispatch and backup planning](https://doi.org/10.1609/AAAI.V34I08.7051)
-- **Delivery and returns.** Record how many items the shelter actually received, even if none arrived. The unfilled need goes back into the plan while the items remain marked as still to account for. Record physical returns to the original collection point to make those items available again. The activity log and pickup export show what arrived and what was returned.
-- **Shared workspace and activity.** The dashboard separates delivered, reserved, and unclaimed units. Updates refresh when the page regains focus and every 15 seconds while visible. Coordinators can export pickup records to CSV.
-- **Claim race demo.** The demo workspace sends two parallel API requests for the same eligible allocation and shows whether each request succeeded or conflicted.
-
-## AWS architecture
-
-```mermaid
-flowchart LR
-  Local["Local browser"] --> Vite["Vite and Node API"]
-  Vite --> SDK["AWS SDK for JavaScript"]
-  SDK --> Extend["ExtendDB (AWS open source)"]
-  Cloud["Cloud browser"] --> Gateway["API Gateway HTTP API"]
-  Gateway --> Lambda["Lambda serves the UI and API"]
-  Lambda --> Dynamo["Amazon DynamoDB"]
-```
-
-The API checks stock and demand together inside a bounded workspace item. Each successful write increments its version. DynamoDB compares the stored version before committing, so a concurrent write forces a fresh read and validation. Valid retries retain the same action ID. This design suits a small drive with infrequent overlapping edits. [AWS DynamoDB optimistic locking](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/BestPractices_OptimisticLocking.html)
-
-### Cloud deployment
-
-The SAM template packages the frontend and API in one Lambda, gives it read and write access to only its DynamoDB table, and exposes it through one API Gateway URL. A deployment requires an AWS account with a configured profile and the AWS SAM CLI.
-
-```sh
-npm run package:aws
-sam validate
-sam build
-sam deploy --guided
-```
-
-Open the stack’s `AppUrl` output and check that the storage label reads **Amazon DynamoDB**. Demo workspaces in the cloud expire after 14 days without edits. Blank workspaces persist. This prototype uses editable workspace links. Use a volunteer alias and keep beneficiary or contact details out of demo data.
-
-## Demo recording outline
-
-1. **0:00–0:35** Open a fresh demo through **Share → New demo**. In the delivery plan, filter to sweaters and show the split between the two shelters with the same deadline. Both still show a gap.
-2. **0:35–1:20** Open **View pickups** from the missed pickup notice. Reopen the missed jacket pickup and show that the jackets are still set aside for Umeed Transit Home.
-3. **1:20–2:05** Choose **Try two volunteers**, enter a future pickup time before the shelter’s deadline, and send both claims. Show the accepted and blocked claims. Explain how the conditional write in the AWS data layer prevents both volunteers from taking over.
-4. **2:05–2:55** Mark the replacement pickup collected. Record 5 of the 8 jackets received. Show that Umeed’s on-time total rises by 5, the other 3 are still needed, and stock stays the same. Record the 3 jackets returned to their collection point and show them become available again. These are expected outcomes for the sample workspace.
-
-The event page lists **Sunday, December 20, 2026 at midnight IST** as the submission deadline. The rules require a public repository, a short writeup, and a public or unlisted YouTube demo under three minutes. The demo must show where AWS fits. [Event schedule](https://www.wemakedevs.org/aws/winter#schedule) · [Submission rules](https://www.wemakedevs.org/aws/winter/rules)
+The design draws on work on [aid delivery priorities](https://doi.org/10.1111/poms.12110), [equitable allocation](https://doi.org/10.1016/j.ejor.2018.02.017) and [volunteer backup planning](https://doi.org/10.1609/AAAI.V34I08.7051).
 
 ## Credits
 
