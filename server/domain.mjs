@@ -1,4 +1,5 @@
 import { directoryCommand } from './directory.mjs';
+import { sampleWorkspace } from './sample.mjs';
 import { ITEMS, SIZES, catalogView, itemsOf, sizedOf, sizesOf } from './catalog.mjs';
 import { archiveCommand, catalogCommand, importCommand, importPlan, MAX_ACTIVE_INCIDENTS, MAX_ACTIVE_RECORDS, MAX_TOTAL_INCIDENTS, MAX_TOTAL_RECORDS } from './records.mjs';
 export { ITEMS, SIZES };
@@ -41,6 +42,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     stock: [], requests: [], pickups: [], incidents: [], activity: [], applied: [],
   };
   if (mode === 'empty') return workspace;
+  if (mode === 'history') return sampleWorkspace(now);
 
   if (mode === 'replay') {
     workspace.mode = 'demo';
@@ -67,10 +69,10 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     { id: 'n5', name: 'Asha Night Shelter', area: 'Lajpat Nagar', item: 'Sweaters', quantity: 20, priority: 'Normal', createdAt: at(65), neededBy: at(-180) },
   ];
   workspace.pickups = [
-    { id: 'p1', stockId: 's1', requestId: 'n1', quantity: 24, volunteer: 'Ananya', status: 'delivered', updatedAt: at(56) },
-    { id: 'p2', stockId: 's2', requestId: 'n2', quantity: 12, volunteer: 'Kabir', status: 'delivered', updatedAt: at(46) },
-    { id: 'p3', stockId: 's3', requestId: 'n3', quantity: 12, volunteer: 'Meera', status: 'in_transit', updatedAt: at(24) },
-    { id: 'p4', stockId: 's2', requestId: 'n2', quantity: 8, volunteer: 'Aarav', status: 'claimed', updatedAt: at(12), pickupBy: at(5) },
+    { id: 'p1', stockId: 's1', requestId: 'n1', quantity: 24, volunteer: 'Ananya', status: 'delivered', updatedAt: at(56), claimedAt: at(118), collectedAt: at(84) },
+    { id: 'p2', stockId: 's2', requestId: 'n2', quantity: 12, volunteer: 'Kabir', status: 'delivered', updatedAt: at(46), claimedAt: at(104), collectedAt: at(71) },
+    { id: 'p3', stockId: 's3', requestId: 'n3', quantity: 12, volunteer: 'Meera', status: 'in_transit', updatedAt: at(24), claimedAt: at(52), collectedAt: at(24) },
+    { id: 'p4', stockId: 's2', requestId: 'n2', quantity: 8, volunteer: 'Aarav', status: 'claimed', updatedAt: at(12), claimedAt: at(12), pickupBy: at(5) },
   ];
   workspace.activity = [
     { id: 'a1', kind: 'claim', message: 'Aarav claimed 8 jackets for Umeed Transit Home.', at: at(12) },
@@ -83,6 +85,10 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     r.verifiedAt = now;
     if (r.item === 'Jackets') r.size = 'Adult M';
   }
+  workspace.stock.forEach((row, index) => {
+    row.createdAt = at(170 - index * 6);
+    row.loggedQuantity = row.quantity;
+  });
   for (const row of workspace.stock) {
     row.mapPoint = exampleAreas[row.area];
     row.inspected = true;

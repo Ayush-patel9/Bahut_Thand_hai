@@ -5,6 +5,7 @@ import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 import { changeNotifications, notify, readNotifications } from './notifications.mjs';
+import { analyticsReport, readFilters } from './analytics.mjs';
 
 export const MAX_BODY = 12_000;
 // Only a bulk import may be larger: up to 200 spreadsheet rows.
@@ -12,7 +13,7 @@ export const MAX_IMPORT_BODY = 96_000;
 // Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
 const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location|\/notifications)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location|\/notifications|\/analytics)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -45,7 +46,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
-      if (!['demo','empty','replay'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
+      if (!['demo','empty','replay','history'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
       if (mode === 'empty' && !allowBlank) throw new DomainError('This server only creates demo workspaces.',403);
       const id = randomUUID();
       const workspace = initialWorkspace(mode);
@@ -73,6 +74,17 @@ export async function api({ method, path, body = '', authorization, origin, expe
       return json(200, { notifications: method === 'GET'
         ? await readNotifications(store, id, state, member)
         : await changeNotifications(store, id, state, member, parseBody(body), new Date().toISOString()) });
+    }
+    if (actionPath === '/analytics') {
+      // Filters travel in a JSON body because neither HTTP adapter forwards query strings.
+      if (method !== 'POST') throw new DomainError('Method unavailable.', 405);
+      const state = await store.get(id);
+      if (!state) throw new DomainError('Workspace not found.', 404);
+      const member = identify(state, authorization);
+      if (!['coordinator', 'demo'].includes(member.role)) throw new DomainError('Only coordinators can view drive analytics.', 403);
+      const now = new Date().toISOString();
+      // Expiries due now are applied in memory so the figures match what the next read will store.
+      return json(200, { analytics: analyticsReport(expired(state, now), readFilters(parseBody(body), now), now) });
     }
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
