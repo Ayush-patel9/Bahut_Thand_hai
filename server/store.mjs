@@ -24,6 +24,7 @@ function dynamoStore(table) {
     mode: process.env.WARMROUTE_DATABASE_LABEL || (process.env.DYNAMODB_ENDPOINT ? 'DynamoDB local' : 'Amazon DynamoDB'),
     async get(id) {
       const result = await client.send(new GetCommand({ TableName: table, Key: { id }, ConsistentRead: true }));
+      if (result.Item?.expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
       return result.Item?.workspace;
     },
     async put(id, workspace, expectedVersion) {
@@ -36,9 +37,9 @@ function dynamoStore(table) {
           ...(expectedVersion === undefined
             ? { ConditionExpression: 'attribute_not_exists(id)' }
             : {
-                ConditionExpression: '#version = :expected',
+                ConditionExpression: '#version = :expected AND (attribute_not_exists(expiresAt) OR expiresAt > :now)',
                 ExpressionAttributeNames: { '#version': 'version' },
-                ExpressionAttributeValues: { ':expected': expectedVersion },
+                ExpressionAttributeValues: { ':expected': expectedVersion, ':now': Math.floor(Date.now() / 1000) },
               }),
         }));
         return true;

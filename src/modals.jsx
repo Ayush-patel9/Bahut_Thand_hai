@@ -29,7 +29,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           if (neededBy === undefined) return;
           values.neededBy = neededBy;
         }
-        submit({ ...values, ...(entry&&!isStock && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
+        submit({ ...values, ...(entry && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
         {!entry && <>
@@ -167,6 +167,7 @@ export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, 
       {blockedCount>0 && <Offer workspace={workspace} open={open} modal={modal}/>}
       <form onSubmit={(event) => {
         event.preventDefault();
+        if (results || busy) return;
         const pickupBy = readLocalTime(event.currentTarget.elements.pickupBy);
         if (pickupBy) run(pickupBy);
       }}>
@@ -182,7 +183,7 @@ export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, 
   );
 }
 
-export function WorkspaceDialog({ url, onClose, create, busy, error }) {
+export function WorkspaceDialog({ allowBlank, url, onClose, create, busy, error }) {
   const [copied, setCopied] = useState(false);
   return (
     <Dialog title="Share workspace" description="Anyone with this link can open and edit this workspace." onClose={onClose} busy={busy}>
@@ -194,7 +195,7 @@ export function WorkspaceDialog({ url, onClose, create, busy, error }) {
         }}>{copied ? 'Copied' : 'Copy link'}</Button>
       </div>
       <div className="workspace-actions">
-        <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>
+        {allowBlank && <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>}
         <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>New demo</Button>
       </div>
       <ErrorMessage message={error} />

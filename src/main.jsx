@@ -271,7 +271,7 @@ function App() {
           open({kind:'retry',payload,original:modal?.original??modal,success});
           return;
         }
-        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);
+        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request','edit-stock'].includes(command.type);
         if (error.status === 409) {
           const fresh=await refresh(session.id).catch(()=>null);
           if(fresh && ['claim','claim-reopened'].includes(command.type)){
@@ -412,7 +412,7 @@ function App() {
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
-      {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'workspace' && <WorkspaceDialog allowBlank={workspace.allowBlank !== false} url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
       {workspace && modal?.kind==='retry' && <Dialog title="Update status uncertain" onClose={close} busy={busy}>
         <p>The connection failed. Check the saved workspace and retry this exact update.</p>

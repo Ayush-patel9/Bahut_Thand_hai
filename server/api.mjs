@@ -25,16 +25,23 @@ function parseBody(body) {
   return value;
 }
 
+export function requiresJson(method, contentType) {
+  return method === 'POST' && contentType?.split(';', 1)[0].trim().toLowerCase() !== 'application/json';
+}
+
 export async function api({ method, path, body = '' }, store) {
+  const allowBlank = process.env.WARMROUTE_DEMO_ONLY !== 'true';
+  const view = workspace => ({ ...workspaceView(workspace, store.mode), allowBlank });
   try {
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
       if (mode !== 'demo' && mode !== 'empty') throw new DomainError('Choose a demo or an empty workspace.');
+      if (mode === 'empty' && !allowBlank) throw new DomainError('This server only creates demo workspaces.', 403);
       const id = randomUUID();
       const workspace = initialWorkspace(mode);
       if (!await store.put(id, workspace)) throw new DomainError('Please try creating the workspace again.', 409);
-      return json(201, { id, workspace: workspaceView(workspace, store.mode) });
+      return json(201, { id, workspace: view(workspace) });
     }
 
     const match = WORKSPACE_ROUTE.exec(path);
@@ -44,7 +51,7 @@ export async function api({ method, path, body = '' }, store) {
     if (method === 'GET' && !actionPath) {
       const workspace = await store.get(id);
       if (!workspace) throw new DomainError('Workspace not found.', 404);
-      return json(200, { workspace: workspaceView(workspace, store.mode) });
+      return json(200, { workspace: view(workspace) });
     }
     if (method !== 'POST' || !actionPath) throw new DomainError('This operation is unavailable.', 405);
 
@@ -62,7 +69,7 @@ export async function api({ method, path, body = '' }, store) {
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
       if (next === workspace || await store.put(id, next, workspace.version)) {
-        return json(200, { workspace: workspaceView(next, store.mode) });
+        return json(200, { workspace: view(next) });
       }
     }
     throw new DomainError('Another update arrived first. Refresh and try again.', 409);

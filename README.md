@@ -2,6 +2,8 @@
 
 A winter drive coordinator can see who has each bundle, what each shelter still needs, and where a volunteer can help. If a shelter calls after collection, the coordinator can split the load between the original shelter, one confirmed alternate and the collection point. Each receipt or physical return is recorded separately.
 
+The [submission packet](docs/release/submission.md) includes the exact 2:50 voiceover and shot list. The [release evidence](docs/release/evidence/README.md) covers the local rehearsal. The public AWS demo is pending account authentication and provisioning approval. See the [AWS deployment review](docs/release/aws.md).
+
 ## Start locally
 
 Use Node.js 22+ and npm. From the repository root in a POSIX shell run
@@ -44,7 +46,7 @@ node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
 ```
 
-On 19 December 2026 IST, 18 tests passed per adapter, including forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
+On 19 December 2026 IST, 21 tests passed with ExtendDB. The file adapter passed 20 tests and skipped the DynamoDB-specific expiry check. Both runs covered forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -62,12 +64,12 @@ With SAM CLI installed, reproduce the local package check using
 
 ```sh
 npm run package:aws
-sam validate --region ap-south-1
+sam validate --lint --region ap-south-1
 sam build
 node scripts/package-checks.mjs
 ```
 
-SAM CLI 1.175.0 validated and built the template. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. Docker was unavailable for container invocation. Live cloud deployment requires separate account and target authorization. Follow the [deployment procedure](PROJECT_REPORT.md#aws-deployment-workflow) only after approval.
+SAM CLI 1.175.0 validated and built the template. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. The Docker-based SAM invocation remains unverified. The Mumbai judging stack is prepared with demo-only workspace creation, seven-day log retention and a scoped Lambda execution role. The profile scan found no AWS credentials. The [AWS deployment review](docs/release/aws.md) documents the sign-in, estimated costs, approval and verification steps.
 
 ## Short submission write-up
 

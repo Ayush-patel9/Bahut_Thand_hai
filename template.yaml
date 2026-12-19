@@ -2,6 +2,13 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: WarmRoute winter donation coordination
 
+Parameters:
+  DemoOnly:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'true'
+    Description: Restrict new workspaces to expiring demo data for the public judging stack.
+
 Resources:
   WorkspaceTable:
     Type: AWS::DynamoDB::Table
@@ -38,18 +45,46 @@ Resources:
       Environment:
         Variables:
           WARMROUTE_TABLE: !Ref WorkspaceTable
-      Policies:
-        - Statement:
-            - Effect: Allow
-              Action:
-                - dynamodb:GetItem
-                - dynamodb:PutItem
-              Resource: !GetAtt WorkspaceTable.Arn
+          WARMROUTE_DEMO_ONLY: !Ref DemoOnly
+      FunctionName: !Sub '${AWS::StackName}-app'
+      Role: !GetAtt FunctionRole.Arn
       Events:
         App:
           Type: HttpApi
           Properties:
             ApiId: !Ref WarmRouteApi
+
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-app'
+      RetentionInDays: 7
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WorkspaceAndLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                Resource: !GetAtt WorkspaceTable.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt FunctionLogGroup.Arn
 
 Outputs:
   AppUrl:

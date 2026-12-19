@@ -450,3 +450,43 @@ test('fresh previews retain prior reservations, rank deadlines and isolate unrel
  const later=workspaceView(held,'test','2026-01-01T14:30:00.000Z');
  assert.equal(previewStock(later,'s4',1).requests.find(r=>r.id==='n4').planned,11);
 });
+
+test('two stock forms from one revision cannot overwrite a saved count', async () => {
+  const { id, workspace } = await newDemo();
+  const adapter = simultaneousReads();
+  const results = await Promise.all([23, 25].map(quantity => action(id, command('edit-stock', {
+    targetId: 's4', quantity, planVersion: workspace.version,
+  }), adapter)));
+  assert.deepEqual(results.map(result => result.statusCode).sort(), [200, 409]);
+  const latest = await store.get(id);
+  assert.equal(latest.version, workspace.version + 1);
+  assert.ok([23, 25].includes(latest.stock.find(batch => batch.id === 's4').quantity));
+});
+
+test('deployment policy can restrict workspace creation to expiring demos', async () => {
+  const before = process.env.WARMROUTE_DEMO_ONLY;
+  process.env.WARMROUTE_DEMO_ONLY = 'true';
+  try {
+    const result = await api({ method: 'POST', path: '/api/workspaces', body: '{"mode":"empty"}' }, store);
+    assert.equal(result.statusCode, 403);
+    const { workspace } = await newDemo();
+    assert.equal(workspace.allowBlank, false);
+  } finally {
+    if (before === undefined) delete process.env.WARMROUTE_DEMO_ONLY;
+    else process.env.WARMROUTE_DEMO_ONLY = before;
+  }
+});
+
+test('expired demo items are hidden and stale writes cannot renew them', { skip: !process.env.WARMROUTE_TABLE }, async () => {
+  const { dynamoClient } = await import('./store.mjs');
+  const { DynamoDBDocumentClient, PutCommand } = await import('@aws-sdk/lib-dynamodb');
+  const { id } = await newDemo();
+  const current = await store.get(id);
+  const client = DynamoDBDocumentClient.from(dynamoClient());
+  await client.send(new PutCommand({
+    TableName: process.env.WARMROUTE_TABLE,
+    Item: { id, version: current.version, workspace: current, expiresAt: 1 },
+  }));
+  assert.equal(await store.get(id), undefined);
+  assert.equal(await store.put(id, { ...current, version: current.version + 1 }, current.version), false);
+});

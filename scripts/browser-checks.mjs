@@ -4,6 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const remoteOrigin = process.argv[2] ? new URL(process.argv[2]) : undefined;
+const awsDemo = remoteOrigin?.protocol === 'https:' && /^[a-z0-9]+\.execute-api\.ap-south-1\.amazonaws\.com$/.test(remoteOrigin.hostname);
+if (remoteOrigin) {
+  assert.equal(remoteOrigin.href, remoteOrigin.origin + '/');
+  assert.ok(awsDemo || (remoteOrigin.protocol === 'http:' && remoteOrigin.hostname === '127.0.0.1'),
+    'Use an isolated loopback instance or the approved Mumbai demo stack.');
+}
 const evidence = await mkdtemp(join(tmpdir(), 'warmroute-evidence-'));
 const data = await mkdtemp(join(tmpdir(), 'warmroute-browser-'));
 const errors = [];
@@ -11,12 +18,16 @@ const errors = [];
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const browser = await chromium.launch({ channel: 'chrome' });
-const server = spawn(process.execPath, ['server/http.mjs'], {
+const server = remoteOrigin ? null : spawn(process.execPath, ['server/http.mjs'], {
   env: { ...process.env, WARMROUTE_TABLE: '', DYNAMODB_ENDPOINT: '', WARMROUTE_DATA_DIR: data, PORT: '0' },
 });
 try {
-  const [line] = await once(server.stdout, 'data');
-  const url = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const [line] = server ? await once(server.stdout, 'data') : [];
+  const url = remoteOrigin?.origin ?? String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  if (awsDemo) {
+    const health = await fetch(url + '/api/health', { redirect: 'error' });
+    assert.equal((await health.json()).storage, 'Amazon DynamoDB');
+  }
   console.log('Screenshots', evidence);
 
   const make = async (width) => {
@@ -73,16 +84,27 @@ try {
     await click(p, 'Refresh workspace');
     assert.equal((await read(p)).version, 1);
     await field(p, 'Filter matches by item').selectOption('Sweaters');
-    await click(p, 'Try two volunteers');
-    await field(p, 'Pick up by').fill(time());
-    await click(p, 'Send both claims');
-    await txt(p, 'Claim blocked').waitFor();
-    await shot(p, 'race');
-    await click(p, 'Review next pickup');
+    await Promise.all([p, b].map(async (page, index) => {
+      await click(page, 'Claim 14 sweaters for Seva Community Home');
+      await field(page, 'Volunteer name').fill(index ? 'Volunteer B' : 'Volunteer A');
+      await field(page, 'Pick up by').fill(time());
+    }));
+    const outcomes = await Promise.all([p, b].map(async page => {
+      const response = page.waitForResponse(result => result.url().endsWith('/actions'));
+      await click(page, 'Confirm claim');
+      return (await response).status();
+    }));
+    assert.deepEqual(outcomes.slice().sort(), [200, 409]);
+    const losingPage = outcomes[0] === 409 ? p : b;
+    await btn(losingPage, 'Review next pickup').waitFor();
+    await shot(losingPage, 'race');
+    await click(losingPage, 'Review next pickup');
     assert.equal((await read(p)).version, 2);
     const first = (await read(p)).pickups[0];
     assert.equal(first.quantity, 14);
-    await claim(p, first.volunteer === 'Volunteer A' ? 'Volunteer B' : 'Volunteer A');
+    await claim(losingPage, first.volunteer === 'Volunteer A' ? 'Volunteer B' : 'Volunteer A');
+    await losingPage.locator('dialog').waitFor({ state: 'hidden' });
+    await click(p, 'Refresh workspace');
     await click(p, 'Pickups');
     await click(row(p, '14 sweaters'), 'Mark collected');
     await btn(row(p, '14 sweaters'), 'Change delivery').waitFor();
@@ -122,7 +144,7 @@ try {
     const csv = await readFile(await (await download).path(), 'utf8');
     assert.ok(csv.includes('"send"') && csv.includes('"keep"') && csv.includes('Display status'));
     await click(p, 'Open navigation');
-    await click(p, 'Overview');
+    await click(p.getByRole('navigation', {name:'Main navigation'}), 'Overview');
     await click(p.locator('.item-line').filter({ hasText: 'Sweaters' }), '2 more needed');
     await p.getByText(/Our drive still needs 2 sweaters/).waitFor();
     await shot(p, 'draft');
@@ -140,12 +162,12 @@ try {
     assert.ok(final.activity.some((e) => e.kind === 'revise-run'));
     console.log('PASS: two browsers, preview, race, offer, old receipt, split, full deliveries, CSV and draft');
   }
-  {
+  if (!awsDemo) {
     const p = await make(820),
       b = await make(1280);
     const post = async (page, type, data, status = 200) => {
       const response = await fetch(api(page) + '/actions', {
-        method: 'POST',
+        method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: crypto.randomUUID(), type, ...data }),
       });
       assert.equal(response.status, status);
@@ -185,27 +207,22 @@ try {
     await p.goto(url);
     await txt(p, 'Delivery plan').waitFor();
     await shot(p, 'tablet');
-    await b.goto(p.url());
-    await Promise.all(
-      [p, b].map(async (page, i) => {
-        await click(page, 'Claim 14 sweaters for Seva Community Home');
-        await field(page, 'Volunteer name').fill(i ? 'A' : 'B');
-        await field(page, 'Pick up by').fill(time());
-      }),
-    );
-    const statuses = await Promise.all(
-      [p, b].map(async (page) => {
-        const response = page.waitForResponse((res) => res.url().endsWith('/actions'));
-        await click(page, 'Confirm claim');
-        return (await response).status();
-      }),
-    );
-    assert.deepEqual(statuses.slice().sort(), [200, 409]);
-    const loser = statuses[0] === 409 ? p : b;
-    await btn(loser, 'Review next pickup').waitFor();
-    assert.equal((await read(p)).version, 2);
-    await loser.keyboard.press('Escape');
-    console.log('PASS independent browser race');
+    for (const [name, file] of [['Collection points','collection'], ['Shelter requests','requests'],
+      ['Pickups','pickups'], ['Activity','activity']]) {
+      await click(p, name);
+      await p.getByRole('heading', { name, exact: true }).waitFor();
+      assert.equal(await p.getByRole('button', { name: 'All pickups', exact: true }).count(), 0);
+      await shot(p, file);
+    }
+    await click(p.getByRole('navigation', {name:'Main navigation'}), 'Overview');
+    await field(p, 'Filter matches by item').selectOption('Sweaters');
+    await click(p, 'Try two volunteers');
+    await field(p, 'Pick up by').fill(time());
+    await click(p, 'Send both claims');
+    await txt(p, 'Claim blocked').waitFor();
+    await shot(p, 'demo-race');
+    await click(p, 'Close');
+    console.log('PASS demo race and all navigation pages');
     await setup(true);
     await b.goto(p.url());
     await click(b, 'Shelter requests');
@@ -296,7 +313,7 @@ try {
   }
   assert.deepEqual(errors, []);
 } finally {
-  server.kill();
+  server?.kill();
   await browser.close();
   await rm(data, { recursive: true, force: true });
 }
