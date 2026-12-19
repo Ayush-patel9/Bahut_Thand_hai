@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { applyCommand } from './domain.mjs';
 import { clearEnded } from './tracking.mjs';
+import { notify, remind } from './notifications.mjs';
 
 export function expired(state,now){
   let next=state;
@@ -11,15 +12,19 @@ export function expired(state,now){
   return next;
 }
 export async function sweep(store,now=new Date().toISOString()){
-  let released=0;
+  let released=0, reminded=0;
   for await(const id of store.due(now)){
     const state=await store.get(id);
     if(!state)continue;
     const next=expired(state,now);
+    let latest=state;
     if(next!==state && await store.put(id,next,state.version)){
       released+=next.version-state.version;
+      latest=next;
       await clearEnded(store,id,state,next);
+      await notify(store,id,state,next,{type:'expire',actor:'clock'});
     }
+    reminded+=(await remind(store,id,latest,now).catch(error=>{console.error('Reminder failed:',error.message);return {notified:0}})).notified;
   }
-  return {released};
+  return {released,reminded};
 }

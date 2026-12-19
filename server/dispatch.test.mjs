@@ -31,8 +31,9 @@ test('simultaneous scheduled sweeps release an expired hold once and preserve co
   for(const p of state.pickups)p.expiresAt=now;
   const db={
     async *due(){yield 'drive';},
-    async get(){return structuredClone(state);},
+    async get(id){return id?.startsWith('note:')?undefined:structuredClone(state);},
     async put(id,next,version){
+      if(id.startsWith('note:'))return true;
       if(version!==state.version)return false;
       state=structuredClone(next);
       return true;

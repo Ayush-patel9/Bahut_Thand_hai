@@ -20,3 +20,25 @@ self.addEventListener('fetch',event=>{
     } catch {return await cache.match(event.request) || Response.error();}
   })());
 });
+// Web Push: show every message that arrives, then open the drive when it is tapped.
+self.addEventListener('push',event=>{
+  let data={};
+  try{data=event.data.json()}catch{}
+  event.waitUntil(self.registration.showNotification(data.title||'WarmRoute',{
+    body:data.body||'Open WarmRoute to see what changed.',tag:data.tag,icon:'/icon192.png',badge:'/icon192.png',
+    data:{url:typeof data.url==='string'&&data.url.startsWith('/')?data.url:'/'},
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const url=event.notification.data?.url||'/';
+  event.waitUntil((async()=>{
+    for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(new URL(client.url).origin!==location.origin)continue;
+      await client.focus();
+      if('navigate' in client)await client.navigate(url).catch(()=>{});
+      return;
+    }
+    await self.clients.openWindow(url);
+  })());
+});

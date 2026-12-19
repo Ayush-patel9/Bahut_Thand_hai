@@ -105,6 +105,7 @@ The Chrome checks run the built app at 360, 820 and 1280 pixels, print a tempora
 ## Architecture and AWS evidence
 
 The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permissions on its DynamoDB table. Private-drive mode adds Scan for scheduled expiry and DeleteItem to erase live positions.
+The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permissions on its DynamoDB table. Private-drive mode adds Scan for the scheduled sweep (lease expiry and deadline reminders).
 
 With SAM CLI installed, reproduce the local package check using
 
@@ -154,3 +155,34 @@ Volunteers on a private drive can choose to share their live position while a tr
 - **Limits.** Position sharing needs the page to stay open and a secure origin (HTTPS or localhost). Location is approximate and only as fresh as the phone reports.
 
 `npm run test:browser` includes `scripts/tracking-checks.mjs` (consent, estimates, fallback, stale flag, pause, stop, denied permission and role limits). Server behaviour is covered by `server/tracking.test.mjs` and `server/routing.test.mjs`.
+## Notifications and reminders
+
+Members of a private drive get a notification centre (sidebar › Notifications) and, if they opt in, Web Push messages on their phone while the app is closed. The public demo has neither.
+
+- **Who is told what.** Volunteers: deadline reminders 15 minutes before a pickup is due, expired reservations, delivery confirmations, and changes (a route change awaiting approval, a changed pickup time or load, a hand-over, a shelter changing its request). Shelters: their items being collected, rerouted or adjusted, and changes to their own request. Coordinators: expired reservations, deliveries (including shortfalls), reassignments and shelter edits. The person who made a change is never told about their own action, and nobody receives an alert about someone else's pickup.
+- **Preferences.** Each role sees only the types that apply to it. A muted type is not recorded and not sent.
+- **Read and unread.** Alerts are listed newest first with an unread badge in the sidebar. Mark one read or unread, mark all, clear read ones. A member keeps their newest 40 alerts.
+- **Outdated and duplicate alerts.** Every alert has a natural key (for example `deadline:{pickup}:{time}`), so a repeated scheduler run, a retried action or two writers cannot send it twice. A deadline reminder is hidden as soon as its pickup is collected, released or moved to another time.
+- **Storage.** One item per member, `note:{drive}:{member}`, separate from the workspace so alerts never bump the drive version. It holds preferences, up to three push subscriptions, the alerts and the last 240 keys.
+- **Scheduler.** The same one-minute sweep that expires reservations also sends reminders (`rate(1 minute)` in `template.yaml`, enabled only for private drives). Locally the server runs it on a timer: `WARMROUTE_SWEEP_MS` (default 60000, `0` turns it off). Items get a `nextReminder` attribute so the scan finds only drives with a reminder window open.
+- **Push services.** Subscriptions are accepted only for the browser vendors' push hosts (Google FCM, Mozilla, Apple, Windows), because the server makes the request.
+
+### Local setup, no cloud account or paid service
+
+```bash
+WARMROUTE_PUSH=mock npm start      # mock provider: no network, no keys
+```
+
+In mock mode the server accepts a stand-in subscription and records deliveries in memory (`outbox` in `server/push.mjs`) instead of contacting a push service. The browser check and unit tests use it. With neither mock mode nor VAPID keys set, push is off and the centre still works. Real push needs a secure origin (HTTPS or localhost) and a production build, because the service worker is registered only then.
+
+### Real Web Push (VAPID)
+
+```bash
+npm run vapid                       # prints a new key pair
+export VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=... VAPID_SUBJECT=mailto:team@example.org
+npm run build && npm start
+```
+
+Keep the private key in the environment or a git-ignored file. For AWS pass `VapidPublicKey`, `VapidPrivateKey` (NoEcho) and `VapidSubject` as SAM parameters. Their values are readable in the Lambda configuration, so move them to Secrets Manager if the account has other users. Messages contain only a short summary and a link, never quantities beyond the title text, handoff codes or locations.
+
+Limits: a push that was already delivered cannot be recalled when a pickup changes later, but the centre hides it and the next message replaces it (same tag). A change is notified after it is committed, so a crash in between can drop one alert. Browsers can delay or drop pushes when the device is in a power-saving mode.

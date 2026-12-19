@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -18,6 +18,15 @@ export function dynamoClient() {
   });
 }
 
+const REMIND_MS = 15 * 60000;
+// The earliest moment the scheduler has something to do for this workspace: a lease to expire or a reminder to send.
+function schedule(workspace) {
+  const claimed = workspace.pickups?.filter((p) => p.status === 'claimed') ?? [];
+  const expiry = claimed.filter((p) => p.expiresAt).map((p) => p.expiresAt).sort()[0];
+  const reminder = claimed.filter((p) => p.owner && p.pickupBy).map((p) => new Date(Date.parse(p.pickupBy) - REMIND_MS).toISOString()).sort()[0];
+  return { ...(expiry && { nextExpiry: expiry }), ...(reminder && { nextReminder: reminder }) };
+}
+
 function dynamoStore(table) {
   const client = DynamoDBDocumentClient.from(dynamoClient());
   return {
@@ -26,7 +35,7 @@ function dynamoStore(table) {
       let cursor;
       do {
         const page=await client.send(new ScanCommand({TableName:table,ExclusiveStartKey:cursor,
-          ProjectionExpression:'id',FilterExpression:'nextExpiry <= :now',ExpressionAttributeValues:{':now':now}}));
+          ProjectionExpression:'id',FilterExpression:'nextExpiry <= :now OR nextReminder <= :now',ExpressionAttributeValues:{':now':now}}));
         for(const item of page.Items)yield item.id;
         cursor=page.LastEvaluatedKey;
       }while(cursor);
@@ -44,8 +53,7 @@ function dynamoStore(table) {
       if(id.startsWith('auth:'))item.expiresAt=Math.floor(Date.now()/1000)+300;
       // Live positions are ephemeral. DynamoDB removes any that are not cleared explicitly.
       if(id.startsWith('loc:'))item.expiresAt=Math.floor(Date.now()/1000)+900;
-      const due=workspace.pickups?.filter(p=>p.status==='claimed' && p.expiresAt).map(p=>p.expiresAt).sort();
-      if(due?.length)item.nextExpiry=due[0];
+      Object.assign(item, schedule(workspace));
       if (workspace.mode === 'demo') item.expiresAt = Math.floor(Date.now() / 1000) + 14 * 86400;
       try {
         await client.send(new PutCommand({
@@ -85,6 +93,14 @@ function fileStore(directory) {
     get,
     remove(id) {
       rmSync(pathFor(id), { force: true });
+    },
+    async *due(now) {
+      for (const name of readdirSync(directory)) {
+        if (!name.endsWith('.json') || /^(auth|loc|note):/.test(name)) continue;
+        const state = get(name.slice(0, -5));
+        const { nextExpiry, nextReminder } = state?.pickups ? schedule(state) : {};
+        if ((nextExpiry && nextExpiry <= now) || (nextReminder && nextReminder <= now)) yield name.slice(0, -5);
+      }
     },
     put(id, workspace, expectedVersion) {
       // This adapter runs in a single local Node process. The DynamoDB adapter

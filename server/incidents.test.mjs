@@ -10,14 +10,22 @@ const future = (minutes) => new Date(Date.now() + minutes * 60000).toISOString()
 async function drive() {
   let state;
   let hold = null;
+  const extra = new Map();
   const store = {
     mode: 'test',
-    get: async () => {
+    get: async (id) => {
+      if (/^(loc|note):/.test(id)) return structuredClone(extra.get(id));
       const copy = structuredClone(state);
       if (hold) await hold();
       return copy;
     },
+    remove: async (id) => { extra.delete(id); },
     put: async (id, data, version) => {
+      if (/^(loc|note):/.test(id)) {
+        if (extra.get(id)?.version !== version) return false;
+        extra.set(id, structuredClone(data));
+        return true;
+      }
       if (state?.version !== version) return false;
       state = structuredClone(data);
       return true;

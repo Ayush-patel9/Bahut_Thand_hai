@@ -479,3 +479,21 @@ This section records the design for the live tracking feature (handoff task 2).
 | Map points for depots | Collection points accept an optional public area point like requests do. Seeded depots have one. |
 
 Known limits: browsers only report while the page is open and unlocked, the OSRM demo service has no SLA and no traffic, accuracy depends on the device, and consent is per drive session (a volunteer must tick the agreement again after the stored item expires or is deleted and the page is reloaded).
+## Notifications and reminders
+
+This section records the design for notifications (handoff task 3).
+
+| Concern | Decision |
+| --- | --- |
+| Recipients | `eventsFor(before, after, context)` compares the workspace before and after every committed change and names recipients by role, scope or member. Volunteers get only their own pickups, shelters only their own request, coordinators the drive. The actor is excluded. |
+| Events | route proposal, pickup time change, load change, cancellation, hand-over, reopen, collection, delivery (with shortfall), expiry, reroute legs, request edits, deadline reminder |
+| Preferences | `deadlines`, `expiries`, `deliveries`, `changes`, limited per role. A muted type is not recorded. |
+| Reminders | the existing sweep, 15 minutes before `pickupBy`. A `nextReminder` item attribute lets the DynamoDB scan find only due drives. Key `deadline:{pickup}:{pickupBy}` makes reruns idempotent. |
+| Outdated | A reminder carries `ref = pickupBy`. It is hidden when the pickup is no longer claimed or has a different `pickupBy`. |
+| Storage | `note:{drive}:{member}` item, optimistic version check, 40 alerts, 240 keys, 3 devices. |
+| Push | `web-push` with VAPID. Endpoint hosts are allow-listed. A 404 or 410 removes the device. Failures never fail the user's action. Mock mode for local and CI runs. |
+| Service worker | `push` shows the message, `notificationclick` focuses or opens the drive. |
+| IAM | no new permission: GetItem and PutItem already cover the items |
+| Verified | server tests (recipient scoping, preferences, repeated sweeps, changed deadline, bad subscriptions, access control), push tests, and a Chrome check with a stand-in subscription |
+
+Known limits: at-most-once delivery around a crash, no email or SMS fallback, no quiet hours, and push delivery is best effort (the browser or the device's power-saving mode may delay it).

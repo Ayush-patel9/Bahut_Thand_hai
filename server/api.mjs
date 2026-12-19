@@ -4,12 +4,13 @@ import { clearEnded, readLocations, shareLocation } from './tracking.mjs';
 import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
+import { changeNotifications, notify, readNotifications } from './notifications.mjs';
 
 export const MAX_BODY = 12_000;
 // Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
 const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location|\/notifications)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -62,6 +63,15 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if (!['GET', 'POST'].includes(method)) throw new DomainError('Method unavailable.', 405);
       return json(200, await location(store, id, authorization, method === 'POST' ? parseBody(body) : null));
     }
+    if (actionPath === '/notifications') {
+      if (!['GET', 'POST'].includes(method)) throw new DomainError('Method unavailable.', 405);
+      const state = await store.get(id);
+      if (!state) throw new DomainError('Workspace not found.', 404);
+      const member = identify(state, authorization);
+      return json(200, { notifications: method === 'GET'
+        ? await readNotifications(store, id, state, member)
+        : await changeNotifications(store, id, state, member, parseBody(body), new Date().toISOString()) });
+    }
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
     const command = read ? null : parseBody(body);
@@ -78,6 +88,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if (current !== workspace) {
         if (!await store.put(id,current,workspace.version)) continue;
         await clearEnded(store,id,workspace,current);
+        await notify(store, id, workspace, current, { type: 'expire', actor: 'clock' });
         if (!read) continue;
       }
       if (read) return json(200,{workspace:view(current,member)});
@@ -102,6 +113,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if (next === workspace || await store.put(id, next, workspace.version)) {
         // A delivered, released or cancelled trip stops its location sharing in the same request.
         if (next !== workspace) await clearEnded(store, id, workspace, next);
+        if (next !== workspace) await notify(store, id, workspace, next, { type: command.type, actor: member.actor });
         return json(200, { workspace: view(next,member) });
       }
     }

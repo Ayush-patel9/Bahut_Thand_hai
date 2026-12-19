@@ -13,9 +13,10 @@
     "test": "node --test",
     "stress": "node scripts/stress.mjs --profile full --json docs/qa/stress-results-full.json",
     "stress:ci": "node scripts/stress.mjs --profile ci",
+    "vapid": "node scripts/vapid-keys.mjs",
     "package:aws": "npm run build && node scripts/package-aws.mjs",
     "db:init": "node scripts/create-table.mjs",
-    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs && node scripts/tracking-checks.mjs"
+    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs && node scripts/tracking-checks.mjs && node scripts/notification-checks.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.0.0",
@@ -29,7 +30,8 @@
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@extenddb/dev": "^1.2.0",

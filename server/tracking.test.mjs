@@ -9,13 +9,18 @@ const future = (minutes) => new Date(Date.now() + minutes * 60000).toISOString()
 // Private drive on an in-memory store that also keeps the separate location items.
 async function drive() {
   let state;
-  const side = new Map();
+  const side = new Map(), other = new Map();
   const store = {
     mode: 'test',
     side,
-    get: async (id) => id.startsWith('loc:') ? structuredClone(side.get(id)) : structuredClone(state),
-    remove: async (id) => { side.delete(id); },
+    get: async (id) => id.startsWith('note:') ? structuredClone(other.get(id)) : id.startsWith('loc:') ? structuredClone(side.get(id)) : structuredClone(state),
+    remove: async (id) => { side.delete(id); other.delete(id); },
     put: async (id, data, version) => {
+      if (id.startsWith('note:')) {
+        if (other.get(id)?.version !== version) return false;
+        other.set(id, structuredClone(data));
+        return true;
+      }
       if (id.startsWith('loc:')) {
         if (side.get(id)?.version !== version) return false;
         side.set(id, structuredClone(data));
