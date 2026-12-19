@@ -38,7 +38,7 @@ The other action counts separate stock ready for assignment, missed or reopened 
 
 - On **Pickups**, a coordinator uses **Correct receipt** to fix an accepted count or inspection result. A reason is required. The original receipt stays visible and each change is appended to its history with who, when and the quantities before and after. Two people editing the same receipt cannot both save.
 - **Report a problem** files lost, damaged, rejected or missing items against a delivery that arrived short. Coordinators move reports through reported, investigating and resolved on **Incidents** and decide how each item is accounted for. Only items confirmed physically returned rejoin available stock. Written-off and missing items are counted separately and the shelter’s need is recalculated.
-- Coordinators can archive a resolved report to free one of the drive's 20 active slots, and restore it from the **Archived** filter. Archiving changes no balance, and a drive keeps up to 60 reports in total.
+- Coordinators can archive a resolved report to free one of the drive's 20 active slots, and restore it from the **Archived** filter. Archiving changes no balance, and a drive keeps up to 40 reports in total.
 - Every unit is exactly one of received, returned, written off or still to account for. See the [project report](PROJECT_REPORT.md#receipt-corrections-and-incident-reports) for rules and limits.
 
 ## Run a private drive

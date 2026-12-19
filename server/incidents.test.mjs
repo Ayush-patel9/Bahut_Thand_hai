@@ -445,11 +445,11 @@ test('archiving resolved reports frees the active cap without changing any balan
   // A shelter still sees its own archived report.
   assert.ok((await d.view(d.shelter)).incidents.some((entry) => entry.id === incidentId && entry.archivedAt));
 
-  // Archived reports count toward the total ceiling of 60, even when active slots are free.
+  // Archived reports count toward the total ceiling of 40, even when active slots are free.
   for (const entry of d.state().incidents) if (entry.status === 'resolved') entry.archivedAt ??= entry.resolution.at;
-  d.state().incidents.push(...filler(60 - d.state().incidents.length).map((entry) => ({ ...entry, archivedAt: entry.resolution.at })));
+  d.state().incidents.push(...filler(40 - d.state().incidents.length).map((entry) => ({ ...entry, archivedAt: entry.resolution.at })));
   assert.equal(d.state().incidents.filter((entry) => !entry.archivedAt).length, 1);
   const capped = await d.send(d.key, 'report-incident', { targetId: pickupId, kind: 'missing', quantity: 1, note: 'Another' });
   assert.equal(capped.status, 409);
-  assert.match(capped.error, /limit of 60 incident reports/);
+  assert.match(capped.error, /limit of 40 incident reports/);
 });

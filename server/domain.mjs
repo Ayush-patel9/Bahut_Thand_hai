@@ -387,6 +387,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         lot.quantity+=count;
         pledge.accepted=count;
         pledge.status='received';
+        pledge.receivedAt=now;
         message=lot.name+' inspected and accepted '+count+' of '+pledge.quantity+' '+lot.item+'.';
       }else{
         pledge.status='cancelled';
@@ -455,6 +456,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       if (p.status !== 'claimed' || !p.expiresAt || p.expiresAt > now) throw new DomainError('Lease changed.',409);
       p.status='released';
       p.updatedAt=now;
+      p.expiredAt=now;
       message='Uncollected reservation expired. Released '+p.quantity+' items.';
       break;
     }
@@ -473,6 +475,9 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       if (isStock) {
         entry.inspected = command.inspected !== false;
         setMapPoint(entry,command.mapPoint);
+        // Analytics count a donation on the day it was logged, at the quantity logged then.
+        entry.createdAt = now;
+        entry.loggedQuantity = entry.quantity;
       }
       if (!isStock) {
         setMapPoint(entry,command.mapPoint);
@@ -580,7 +585,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       makeSpace(next.pickups,1);
       next.pickups.unshift({
         id: command.id, stockId: source.id, requestId: request.id, quantity: amount,
-        volunteer, capacity, eta, status: 'claimed', updatedAt: now, pickupBy,
+        volunteer, capacity, eta, status: 'claimed', updatedAt: now, claimedAt: now, pickupBy,
         ...(next.access && {owner:command.actor, expiresAt:pickupBy}),
       });
       message = replacing
@@ -598,6 +603,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
       pickup.status = reopening ? 'open' : 'released';
       pickup.updatedAt = now;
+      if (reopening) pickup.missedAt = now;
       message = reopening
         ? `The pickup of ${pickup.quantity} ${request.item.toLowerCase()} for ${request.name} is open for another volunteer.`
         : `${pickup.quantity} ${request.item.toLowerCase()} set aside for ${request.name} are available again.`;
@@ -658,6 +664,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         const source = findRow(next.stock,pickup.stockId,'Stock');
         pickup.eta = etaAt(now, travelMinutes(source,request));
         if (request.neededBy && pickup.eta > request.neededBy) throw new DomainError('Arrival would miss the deadline. Contact the shelter.',409);
+        pickup.collectedAt = now;
       }
       pickup.status = transition.to;
       pickup.updatedAt = now;

@@ -11,7 +11,7 @@ export const MAX_IMPORTS = 20;
 // Resolved incident reports can be archived so they stop counting toward the active cap. Archived reports are kept whole
 // (they are the audit trail), so a separate total ceiling keeps the single stored document inside its storage guard.
 export const MAX_ACTIVE_INCIDENTS = 20;
-export const MAX_TOTAL_INCIDENTS = 60;
+export const MAX_TOTAL_INCIDENTS = 40;
 export const STORAGE_LIMIT_BYTES = 350000;
 const ROW_BYTES = { stock: 260, requests: 380 };
 const LIVE_STATUSES = ['claimed', 'open', 'in_transit', 'return_due'];
@@ -222,7 +222,7 @@ export function importCommand(next, command, now, tools) {
   const stamp = String(command.id).replaceAll('-', '').slice(0, 10);
   const entries = accepted.map(({ row, entry }) => ({
     id: `imp-${stamp}-${row}`, ...entry, importId: command.id,
-    ...(kind === 'requests' && { verifiedAt: now, createdAt: now }),
+    ...(kind === 'requests' ? { verifiedAt: now, createdAt: now } : { createdAt: now, loggedQuantity: entry.quantity }),
   }));
   (kind === 'stock' ? next.stock : next.requests).unshift(...entries);
   const skipped = plan.rows.length - accepted.length;
