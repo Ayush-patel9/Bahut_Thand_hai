@@ -207,3 +207,32 @@ test(`a line that cannot be built never stops the change, and the tally then fai
   saved.pickups = [];
   assert.equal(tally(saved, lines).ok, false);
 });
+
+test(`a page that already shows the newest version gets a short answer, and a stale one the whole drive · ${store.mode}`, async () => {
+  const drive = await create('story');
+  const read = async (known, key) => {
+    const result = await api({ method: 'GET', path: `/api/workspaces/${drive.id}`, query: new URLSearchParams(known === undefined ? '' : { known }),
+      authorization: key ? 'Bearer ' + key : undefined }, store);
+    return { status: result.statusCode, ...JSON.parse(result.body) };
+  };
+  const first = await read();
+  const version = first.workspace.version;
+  assert.deepEqual(await read(String(version)), { status: 200, unchanged: true, version });
+  for (const stale of [String(version - 1), String(version + 1), 'x', '']) {
+    const answer = await read(stale);
+    assert.equal(answer.unchanged, undefined, `known=${stale} gets the drive`);
+    assert.equal(answer.workspace.version, version);
+  }
+  const claim = await act(drive, { type: 'claim', stockId: 'lot-blankets', requestId: 'need-seva', quantity: 20, volunteer: 'Priya', pickupBy: soon(30) });
+  assert.equal(claim.statusCode, 200, claim.body);
+  const after = await read(String(version));
+  assert.equal(after.workspace.version, version + 1, 'a change is never hidden behind "unchanged"');
+
+  // A private drive still checks the key before saying anything, even "unchanged".
+  const own = await create('empty');
+  const privateRead = (known, key) => api({ method: 'GET', path: `/api/workspaces/${own.id}`, query: new URLSearchParams({ known }),
+    authorization: key ? 'Bearer ' + key : undefined }, store);
+  const fresh = JSON.parse((await privateRead('0', own.key)).body).workspace.version;
+  assert.equal((await privateRead(String(fresh))).statusCode, 403);
+  assert.equal(JSON.parse((await privateRead(String(fresh), own.key)).body).unchanged, true);
+});

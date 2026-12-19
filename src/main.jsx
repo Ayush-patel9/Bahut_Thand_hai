@@ -59,14 +59,14 @@ class ApiError extends Error {
 }
 
 async function request(path, body) {
-  const id = path.split('/')[3];
+  const id = path.split('?')[0].split('/')[3];
   const key = id && sessionStorage.getItem('access-'+id);
   const response = await fetch(path, {signal:AbortSignal.timeout(15000),
     headers: {'content-type':'application/json', ...(key && {authorization:'Bearer '+key})},
     ...(body && {method:'POST',body:JSON.stringify(body)}),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.workspace) {
+  if (!response.ok || !(data.workspace || data.unchanged)) {
     throw new ApiError(data.error || msg('WarmRoute could not connect. Try again in a moment.'), response.status);
   }
   return data;
@@ -86,6 +86,9 @@ function useWorkspace(landing) {
   const [loadError, setLoadError] = useState(null);
 
   const generation=useRef(0);
+  // The drive this page shows right now, for the refresh timer.
+  const shown=useRef(null);
+  shown.current=session?.workspace ?? null;
   const [offline,setOffline]=useState(false);
   async function load() {
     const current=++generation.current;
@@ -145,15 +148,16 @@ function useWorkspace(landing) {
     });
   }
 
-  async function refresh(id) {
+  // known: the version this page shows. The server then answers { unchanged: true } when nothing changed since.
+  async function refresh(id, known) {
     const current = generation.current;
     try {
-      const data = await request(workspacePath(id));
+      const data = await request(workspacePath(id) + (Number.isInteger(known) ? '?known=' + known : ''));
       if (current === generation.current) {
         setOffline(false);
-        update(id, data.workspace);
+        if (!data.unchanged) update(id, data.workspace);
       }
-      return data.workspace;
+      return data.unchanged ? shown.current : data.workspace;
     } catch (error) {
       if (current !== generation.current) throw error;
       if ([401, 403, 404].includes(error.status)) {
@@ -177,17 +181,37 @@ function useWorkspace(landing) {
     return () => window.removeEventListener('hashchange', switchDrive);
   }, []);
 
+  // Refresh: every 2 s while the drive changed in the last 10 minutes (a short "unchanged" answer when nothing did),
+  // every 15 s when it is quiet, never while the page is hidden. After a failure the wait doubles, up to 30 s.
   useEffect(() => {
     if (!session?.id) return;
-    const fetchLatest = () => {
-      if (document.visibilityState === 'visible') refresh(session.id).catch(() => {});
+    const id = session.id;
+    let timer, failures = 0, lastFull = Date.now(), stopped = false;
+    const busy = () => Date.now() - Date.parse(shown.current?.updatedAt ?? 0) < 600_000;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (stopped || document.visibilityState !== 'visible') return;
+      const base = busy() ? 2_000 : 15_000;
+      timer = window.setTimeout(fetchLatest, failures ? Math.min(30_000, base * 2 ** failures) : base);
     };
+    async function fetchLatest() {
+      window.clearTimeout(timer);
+      if (stopped || document.visibilityState !== 'visible') return;
+      const full = Date.now() - lastFull >= 15_000;
+      try {
+        await refresh(id, full ? undefined : shown.current?.version);
+        failures = 0;
+        if (full) lastFull = Date.now();
+      } catch { failures++; }
+      schedule();
+    }
     window.addEventListener("focus",fetchLatest);
-    const timer = window.setInterval(fetchLatest, 15_000);
     document.addEventListener('visibilitychange', fetchLatest);
+    schedule();
     return () => {
+      stopped = true;
       window.removeEventListener("focus",fetchLatest);
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', fetchLatest);
     };
   }, [session?.id]);
@@ -491,6 +515,8 @@ function App() {
   const workspace = session?.workspace;
   const centre = useNotifications(session?.id, workspace);
   useEffect(()=>{
+    // Wait for the drive: a run or receive link sets where to land while it loads.
+    if(!session?.id)return;
     setModal(null);
     setToast(null);
     setPage(landing.current?.page ?? (simpleDrive(session?.workspace) ? 'tonight' : 'overview'));

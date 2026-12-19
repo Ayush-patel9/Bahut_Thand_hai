@@ -94,7 +94,8 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
   const [confirmed, setConfirmed] = useState(false);
   const source = workspace.requests.find((r) => r.id === pickup.requestId);
   const others = source.reserved - pickup.quantity;
-  const privateDrive = workspace.member.role !== 'demo';
+  // In private drives and the story, a change waits for the driver's yes.
+  const privateDrive = workspace.member.role !== 'demo' || workspace.variant === 'story';
   const floor = 0;
   const cap = source.delivered + others + pickup.quantity;
   const candidates = workspace.requests.filter((r) => alternateFor(source, r));

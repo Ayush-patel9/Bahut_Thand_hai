@@ -41,7 +41,7 @@ export function requiresJson(method, contentType) {
   return method === 'POST' && contentType?.split(';', 1)[0].trim().toLowerCase() !== 'application/json';
 }
 
-export async function api({ method, path, body = '', authorization, origin, expected }, store) {
+export async function api({ method, path, query, body = '', authorization, origin, expected }, store) {
   const allowBlank = process.env.WARMROUTE_DEMO_ONLY !== 'true';
   const view = (state,member) => ({...present(state,store.mode,member),allowBlank});
   try {
@@ -122,7 +122,12 @@ export async function api({ method, path, body = '', authorization, origin, expe
         await notify(store, id, workspace, current, { type: 'expire', actor: 'clock' });
         if (!read) continue;
       }
-      if (read) return json(200,{workspace:view(current,member)});
+      if (read) {
+        // A page that already shows this version gets a short answer instead of the whole drive (the 2 s refresh).
+        const known = query?.get?.('known');
+        if (known && /^\d+$/.test(known) && Number(known) === current.version) return json(200, { unchanged: true, version: current.version });
+        return json(200,{workspace:view(current,member)});
+      }
       authorize(current,member,command);
       const input = {...command,role:member.role,actor:member.actor};
       if (['invite', 'add-volunteer', 'reissue-invite'].includes(input.type)) {

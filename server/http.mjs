@@ -7,7 +7,7 @@ const store = makeStore();
 
 const server = createServer(async (request, response) => {
   try {
-    const path = new URL(request.url, 'http://localhost').pathname;
+    const { pathname: path, searchParams: query } = new URL(request.url, 'http://localhost');
     let result;
     if (path.startsWith('/api/') && requiresJson(request.method, request.headers['content-type'])) {
       result = json(415, { error: 'Send the request as application/json.' });
@@ -22,7 +22,7 @@ const server = createServer(async (request, response) => {
       result = length <= MAX
         ? await api({ origin:request.headers.origin,
             expected: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.origin) ? request.headers.origin : null,
-            authorization: request.headers.authorization, method: request.method, path, body: Buffer.concat(chunks).toString() }, store)
+            authorization: request.headers.authorization, method: request.method, path, query, body: Buffer.concat(chunks).toString() }, store)
         : json(413, { error: 'This request is too large.' });
     } else {
       result = await staticResponse(path, request.method);

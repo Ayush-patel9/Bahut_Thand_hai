@@ -17,7 +17,7 @@ export async function handler(event) {
     const contentType = Object.entries(event.headers ?? {}).find(([key]) => key.toLowerCase() === 'content-type')?.[1];
     if (requiresJson(method, contentType)) return json(415, { error: 'Send the request as application/json.' });
     const body = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : event.body;
-    return api({ origin:event.headers?.origin, expected:process.env.WARMROUTE_ORIGIN || 'https://'+event.requestContext.domainName, authorization: event.headers?.authorization, method, path, body }, store);
+    return api({ origin:event.headers?.origin, expected:process.env.WARMROUTE_ORIGIN || 'https://'+event.requestContext.domainName, authorization: event.headers?.authorization, method, path, query: new URLSearchParams(event.rawQueryString ?? ''), body }, store);
   }
   const response = await staticResponse(path, method);
   if (!Buffer.isBuffer(response.body)) return response;

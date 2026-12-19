@@ -297,7 +297,7 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
             {entries.map((entry,index) => type === 'pickups'
               ? <PickupRow member={member} group={entry.revision && !entries.slice(0,index).some(p=>p.revision?.changeId===entry.revision.changeId) &&
                 <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===entry.revision.changeId)}/>} key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
-                busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
+                busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} asksDriver={workspace.variant === 'story'} />
               : <RecordRow editable={manage || member.scope===entry.id} manage={manage} key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })}
                   onArchive={() => open({ kind: 'archive', entry, recordKind: type === 'stock' ? 'stock' : 'request', restoring: entry.archived })} />)}
           </ul>
@@ -328,7 +328,7 @@ function RecordRow({ editable, manage, entry, type, onEdit, onArchive }) {
   );
 }
 
-function PickupRow({ member,group, entry, source, request, busy, perform, open, isDemo }) {
+function PickupRow({ member,group, entry, source, request, busy, perform, open, isDemo, asksDriver }) {
   const status = pickupStatus(entry);
   const manage=isDemo || member.role==='coordinator';
   const driver=isDemo || (member.role==='volunteer' && member.actor===entry.owner);
@@ -377,7 +377,7 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
         </>}
         {entry.proposal && driver && <Button variant="primary" disabled={busy} onClick={()=>perform('accept-plan',entry)}>{t("Accept route")}</Button>}
         {entry.proposal && (driver || manage) && <Button disabled={busy} onClick={()=>perform('decline-plan',entry)}>{t("Withdraw proposal")}</Button>}
-        {entry.status==='in_transit' && manage && !entry.proposal && (isDemo || entry.surplus>0) && <Button disabled={busy} onClick={()=>open({kind:'revise',pickup:entry,total:entry.surplus?request.quantity:undefined})}>{t("Change delivery")}</Button>}
+        {entry.status==='in_transit' && manage && !entry.proposal && ((isDemo && !asksDriver) || entry.surplus>0) && <Button disabled={busy} onClick={()=>open({kind:'revise',pickup:entry,total:entry.surplus?request.quantity:undefined})}>{t("Change delivery")}</Button>}
         {receiver && !entry.proposal && entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => open({ kind: 'delivery', match, pickup: entry })}>{isDemo?t('Record delivery'):t('Confirm receipt')}</Button>}
         {manage && entry.unaccounted - entry.disputed > 0 && <Button disabled={busy} onClick={() => open({ kind: 'return', match, pickup: entry })}>{t("Record return")}</Button>}
         {manage && entry.status === 'delivered' && <Button disabled={busy} onClick={() => open({ kind: 'correct', match, pickup: entry })}>{t("Correct receipt")}</Button>}

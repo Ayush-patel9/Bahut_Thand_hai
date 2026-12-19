@@ -168,7 +168,8 @@ function Ready({ workspace, open, busy, title, more }) {
       <ul className="ready">{matches.map((match) => <li key={match.stockId + match.requestId}>
         <span><strong>{t('{count} {item} for {shelter}', { count: match.quantity, item: t(point(match.stockId)?.item ?? 'Items').toLowerCase(), shelter: shelterName(workspace, match.requestId) })}</strong>
           <small>{t('From {point}', { point: point(match.stockId)?.name })}</small></span>
-        <button className="btn small" type="button" disabled={busy} onClick={() => open({ kind: 'claim', match })}>{t('Take')}</button>
+        <button className="btn small" type="button" disabled={busy}
+          onClick={() => open({ kind: 'claim', match: { ...match, source: point(match.stockId), request: workspace.requests.find((r) => r.id === match.requestId) } })}>{t('Take')}</button>
       </li>)}</ul>
       {more && workspace.matches.length > 3 && <button className="link-button" type="button" onClick={more}>{t('See all')}</button>}
     </section>

@@ -1,4 +1,4 @@
-import { t } from './i18n.mjs';
+import { formatNumber, getLanguage, t } from './i18n.mjs';
 
 // Turns one lot's holders into the rows the statement shows, in the order a blanket travels.
 const ORDER = ['shelf', 'held', 'road', 'back', 'shelter', 'missing', 'notfound', 'lost'];
@@ -38,6 +38,7 @@ export function busiestLots(stock) {
 
 // The statement as sentences, for the live region: "12 blankets confirmed at Seva. 8 still with Priya."
 export function statementSentence(lot, rows) {
-  const item = t(lot.item).toLowerCase();
-  return rows.filter((row) => row.units).map((row) => t('{count} {item}: {who}, {note}.', { count: row.units, item, who: row.who, note: row.note.toLowerCase() })).join(' ');
+  // "1 blanket", not "1 blankets". Hindi and Bengali use the same word for one and many.
+  const amount = (n) => getLanguage() === 'en' && n === 1 ? `1 ${lot.item.slice(0, -1).toLowerCase()}` : `${formatNumber(n)} ${t(lot.item).toLowerCase()}`;
+  return rows.filter((row) => row.units).map((row) => t('{amount}: {who}, {note}.', { amount: amount(row.units), who: row.who, note: row.note.toLowerCase() })).join(' ');
 }
