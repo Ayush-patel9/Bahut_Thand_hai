@@ -111,11 +111,38 @@ function compile(language) {
 // Item, priority, size, kind and role words inside a server sentence ("8 jackets", "urgent") are looked up too,
 // in their written case or capitalised. Names of people, shelters and requests are never touched.
 const WORD_PLACEHOLDERS = new Set(['item', 'kind', 'priority', 'role', 'size', 'condition', 'transport', 'status']);
-function word(dictionary, name, value) {
-  if (!WORD_PLACEHOLDERS.has(name)) return value;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function lookup(dictionary, value) {
   if (Object.hasOwn(dictionary, value)) return dictionary[value];
   const capital = value.charAt(0).toUpperCase() + value.slice(1);
-  return Object.hasOwn(dictionary, capital) ? dictionary[capital] : value;
+  return Object.hasOwn(dictionary, capital) ? dictionary[capital] : null;
+}
+// Alerts are written by the server in English: "20 blankets" and "20 Dec, 6:00 pm IST". Both are rewritten in
+// the reader's language; a value that does not have that exact shape is shown as it came.
+function units(dictionary, language, value) {
+  const match = /^(\d+) (.+)$/.exec(value);
+  const item = match && lookup(dictionary, match[2]);
+  if (!item) return value;
+  const count = new Intl.NumberFormat(localeTag(language)).format(Number(match[1]));
+  return language === 'bn' ? `${count}টি ${item}` : `${count} ${item}`;
+}
+function indiaTime(language, value) {
+  const match = /^(\d{1,2}) ([A-Z][a-z]{2}), (\d{1,2}):(\d{2}) (am|pm) IST$/.exec(value);
+  const month = match ? MONTHS.indexOf(match[2]) : -1;
+  if (month < 0) return value;
+  const hour = (Number(match[3]) % 12) + (match[5] === 'pm' ? 12 : 0);
+  // The year is not in the text, so take the one that puts the time nearest to now.
+  const year = new Date().getUTCFullYear();
+  const at = [year - 1, year, year + 1].map((y) => Date.UTC(y, month, Number(match[1]), hour, Number(match[4])) - 330 * 60000)
+    .sort((a, b) => Math.abs(a - Date.now()) - Math.abs(b - Date.now()))[0];
+  const format = new Intl.DateTimeFormat(localeTag(language), { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return `${format.format(new Date(at))} IST`;
+}
+function word(dictionary, name, value, language) {
+  if (name === 'unitsOf' || name === 'units') return units(dictionary, language, value);
+  if (name === 'when') return indiaTime(language, value);
+  if (!WORD_PLACEHOLDERS.has(name)) return value;
+  return lookup(dictionary, value) ?? value;
 }
 
 export function tm(message, language = current) {
@@ -129,7 +156,7 @@ export function tm(message, language = current) {
     if (match) {
       return dictionary[key].replace(/\{(\w+)\}/g, (whole, name) => {
         const at = names.indexOf(name);
-        return at < 0 ? whole : word(dictionary, name, match[at + 1]);
+        return at < 0 ? whole : word(dictionary, name, match[at + 1], language);
       });
     }
   }

@@ -95,12 +95,18 @@ export function clientSentences() {
   return { found, problems };
 }
 
+// Browser modules whose errors reach the screen through tm(): file reading and the route planner.
+const CLIENT_ERROR_FILES = ['importFile', 'dispatch'];
+const ERRORS = ['DomainError', 'Error', 'AccessError', 'HttpError'];
+// `new tools.DomainError(...)` names the class through an object, so look at the property name too.
+const calleeName = (callee) => callee?.type === 'Identifier' ? callee.name : callee?.type === 'MemberExpression' && !callee.computed ? callee.property.name : null;
+
 export function serverSentences() {
   const found = new Map();
-  const dir = join(root, 'server');
-  for (const base of SERVER_FILES) {
+  const files = [...SERVER_FILES.map((base) => ['server', base]), ...CLIENT_ERROR_FILES.map((base) => ['src', base])];
+  for (const [folder, base] of files) {
     const name = base + '.mjs';
-    const ast = parseFile(join(dir, name));
+    const ast = parseFile(join(root, folder, name));
     const add = (node) => {
       for (const raw of patterns(node)) {
         if (raw === null) continue;
@@ -111,12 +117,23 @@ export function serverSentences() {
       }
     };
     visit(ast, (node, parent) => {
-      if (node.type === 'NewExpression' && ['DomainError', 'Error', 'AccessError', 'HttpError'].includes(node.callee.name)) add(node.arguments[0]);
+      if (node.type === 'NewExpression' && ERRORS.includes(calleeName(node.callee))) add(node.arguments[0]);
+      // Alerts: add(recipient, category, key, title, body) in notifications.mjs.
+      else if (node.type === 'CallExpression' && base === 'notifications' && calleeName(node.callee) === 'add') { add(node.arguments[3]); add(node.arguments[4]); }
       else if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && ['Error', 'fail', 'reject', 'deny'].includes(node.callee.name)) add(node.arguments[0]);
       else if (node.type === 'ObjectProperty' && !node.computed && SERVER_PROPS.has(node.key.name ?? node.key.value) && node.value.type !== 'ObjectExpression') add(node.value);
       else if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' && ['message', 'note', 'preview', 'verb', 'prep'].includes(node.left.name)) add(node.right);
       else if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && ['message', 'note', 'method'].includes(node.id.name)) add(node.init);
-      else if (node.type === 'ArrayExpression' && parent?.type === 'ObjectProperty' && ['notes'].includes(parent.key.name)) node.elements.forEach(add);
+      else if (node.type === 'ArrayExpression' && parent?.type === 'ObjectProperty' && ['notes'].includes(parent.key.name)) {
+        // Notes may be spread in conditionally: ...(filters.shelter ? ['…'] : []).
+        const each = (element) => {
+          if (element?.type === 'SpreadElement') return each(element.argument);
+          if (element?.type === 'ConditionalExpression') return [element.consequent, element.alternate].forEach(each);
+          if (element?.type === 'ArrayExpression') return element.elements.forEach(each);
+          return add(element);
+        };
+        node.elements.forEach(each);
+      }
     });
   }
   return found;
@@ -126,7 +143,7 @@ const FIXED = [
   // Words that are stored or sent as data but shown to people. They are translated wherever they appear.
   'Blankets', 'Jackets', 'Sweaters', 'Winter kits', 'Urgent', 'High', 'Normal', 'coordinator', 'shelter', 'volunteer', 'demo',
   'Usable', 'Damaged', 'Wrong size', 'Other', 'Latitude', 'Longitude', 'Demo', 'Delhi NCR', 'Kolkata', 'pending', 'accepted', 'cancelled', 'received',
-  'Local file', 'These figures describe sample records, not field impact.', 'Demo or synthetic sample data. These figures describe sample records, not field impact.', 'Recorded drive data.', 'Adult S', 'Adult M', 'Adult L', 'Adult XL', 'Child S', 'Child M', 'Child L',
+  'Local file', 'Failed to fetch', 'These figures describe sample records, not field impact.', 'Demo or synthetic sample data. These figures describe sample records, not field impact.', 'Recorded drive data.', 'Adult S', 'Adult M', 'Adult L', 'Adult XL', 'Child S', 'Child M', 'Child L',
 ];
 export const fixedSentences = () => FIXED;
 

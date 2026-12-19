@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// React and the map library change far less often than the app, so they ship as separate long-cached files.
+// React, the map library and the Hindi and Bengali dictionaries change far less often than the app, so they ship
+// as separate long-cached files.
 const vendor = (id) => {
+  if (/src\/locales\/(hi|bn)\.mjs$/.test(id)) return 'locales';
   if (!id.includes('node_modules')) return undefined;
   if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
   if (/node_modules\/leaflet(\.heat)?\//.test(id)) return 'leaflet';

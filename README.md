@@ -258,4 +258,6 @@ npm run build && node scripts/language-checks.mjs && node scripts/accessibility-
 
 `language-checks.mjs` completes a claim and a delivery in each language, reloads to confirm the language and typed names persist, and checks browser-language detection. `accessibility-checks.mjs` runs [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.0–2.2 A/AA and best-practice rules, including colour contrast) on every page and dialog in all three languages at 1280 px and 360 px against demo, sample-history and private drives, scans for interface text left in English, and drives the skip link, a dialog and the map data with the keyboard alone.
 
+Alerts are translated in the notification centre, including the item count and the India time inside them ("20 Dec, 6:00 pm IST" becomes "20 दिस॰, 6:00 pm IST"). Phone push notifications are still sent in English, because the server does not store each member's language.
+
 Known limits: axe-core finds roughly the machine-checkable share of problems, so a real screen reader pass is still worth doing before a release. Hindi and Bengali were written for this project (no professional translation review). Server messages that embed a custom value that is itself a sentence (for example a free-text note) are shown as typed. The map tiles and the OpenStreetMap credit stay in English.

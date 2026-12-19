@@ -106,3 +106,18 @@ test('dates follow the reader’s language and the time zone the caller asks for
   try { assert.match(dateTime(at, options), /ডিসেম্বর|ডিসে/); assert.match(dateTime(at, options), /[০-৯]/); } finally { setLanguage('en', { save: false }); }
   assert.equal(dateTime('not a date'), '');
 });
+
+test('alerts are translated, including the item count and the India time inside them', async () => {
+  const { when } = await import('./notifications.mjs');
+  const at = new Date(Date.now() + 3 * 3600_000).toISOString();
+  const english = `You now have 20 blankets for Seva Community Home. Collect it by ${when(at)}.`;
+  const hindi = tm(english, 'hi');
+  assert.match(hindi, /^अब आपके पास Seva Community Home के लिए 20 कंबल हैं। .+ IST तक उठाएँ।$/);
+  assert.ok(!/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(hindi), `month left in English: ${hindi}`);
+  const bengali = tm(english, 'bn');
+  assert.match(bengali, /^এখন আপনার কাছে Seva Community Home-এর জন্য ২০টি কম্বল আছে।/);
+  // A value that is not "<count> <known item>" or an India time is left exactly as written.
+  assert.equal(tm('Pickup time changed', 'hi'), 'पिकअप का समय बदला');
+  assert.match(tm('Asha collected 3 mystery boxes for Seva.', 'hi'), /3 mystery boxes/);
+  assert.equal(tm('Failed to fetch', 'bn'), 'সংযোগ করা যায়নি। আপনার নেটওয়ার্ক দেখুন।');
+});
