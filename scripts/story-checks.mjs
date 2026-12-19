@@ -92,6 +92,10 @@ try {
     assert.deepEqual(first.matches.map((m) => [m.stockId, m.requestId, m.quantity]).sort(),
       [['lot-blankets', 'need-seva', 20], ['lot-jackets', 'need-asha-jackets', 6]]);
     await checkStep(page, id, `${width}px start`);
+    // A ready load can be sent to a WhatsApp group: what, where from, and the drive's clean link.
+    const share = decodeURIComponent((await page.locator('.ready a[href^="https://wa.me/?text="]').first().getAttribute('href')).slice('https://wa.me/?text='.length));
+    assert.match(share, /^20 blankets for Seva Community Home, Saket, needed by .+\. Pick up at Hostel Gate, Lajpat Nagar\. First to tap gets them: http:\/\/127\.0\.0\.1:\d+\/#workspace=/, share);
+    assert.doesNotMatch(share, /key=/);
     let presses = 0;
     await axe(page, `Tonight ${width}px`);
     page.allowConflicts = true;
@@ -132,6 +136,8 @@ try {
     await visit(page, `${site}/#workspace=${id}&run=${run.id}`);
     await page.locator('[data-testid=run-card][data-state=change]').waitFor();
     await axe(page, 'Run card, change waiting, 360px');
+    const runShare = decodeURIComponent(await page.locator('.run-share').getAttribute('href'));
+    assert.match(runShare, new RegExp(`Your run: 20 blankets from Hostel Gate to Seva Community Home\\. Open it here: .*#workspace=${id}&run=${run.id}$`), runShare);
     await fits(page, 'Run card, change waiting, 360px');
     await page.getByTestId('run-main').click();
     await page.locator('[data-testid=run-card][data-state=road]').waitFor();

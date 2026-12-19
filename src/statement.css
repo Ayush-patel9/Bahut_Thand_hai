@@ -169,3 +169,4 @@
 /* Bengali also uses the Devanagari danda (।), ZWJ and ₹. Put the Bengali face first on Bengali pages, so one full
    stop never pulls in the whole Devanagari font. */
 html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Anek Devanagari Variable', 'Noto Sans', system-ui, sans-serif; }
+.run-share { justify-self: center; font-weight: 600; color: var(--purple); order: 3; }

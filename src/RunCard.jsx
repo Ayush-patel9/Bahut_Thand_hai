@@ -122,6 +122,10 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
         <ErrorMessage message={error} />
       </div>
       <div className="run-act">
+        {['claimed', 'late', 'road', 'change'].includes(kind) && <a className="run-share" target="_blank" rel="noopener noreferrer"
+          href={`https://wa.me/?text=${encodeURIComponent(t('Your run: {count} {item} from {point} to {shelter}. Open it here: {link}', {
+            count: units, item: things, point: pointOf(workspace, first)?.name, shelter: shelter?.name,
+            link: `${location.origin}/#workspace=${encodeURIComponent(id)}&run=${encodeURIComponent(runId)}` }))}`}>{t('Send this run on WhatsApp')}</a>}
         {main && <button className="btn" type="button" data-testid={main.testid} disabled={busy} onClick={main.onClick}>{main.label}</button>}
         {second && <button className="btn alt" type="button" data-testid={second.testid} disabled={busy} onClick={second.onClick}>{second.label}</button>}
       </div>

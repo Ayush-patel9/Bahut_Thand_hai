@@ -14,6 +14,18 @@ import { ErrorMessage } from './ui.jsx';
 const itemOf = (workspace, stockId) => t(workspace.stock.find((lot) => lot.id === stockId)?.item ?? 'Items').toLowerCase();
 const shelterName = (workspace, id) => workspace.requests.find((r) => r.id === id)?.name ?? t('the shelter');
 const rootOf = (p) => p.revision?.rootId ?? p.id;
+// The drive's clean address: never an access key, even in a private drive.
+export const driveLink = (id, extra = '') => `${location.origin}/#workspace=${encodeURIComponent(id)}${extra}`;
+export const whatsApp = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+export function loadMessage(workspace, match, link) {
+  const lot = workspace.stock.find((entry) => entry.id === match.stockId);
+  const request = workspace.requests.find((r) => r.id === match.requestId);
+  const values = { count: match.quantity, item: t(lot?.item ?? 'Items').toLowerCase(), shelter: request?.name, area: request?.area, point: lot?.name, pointArea: lot?.area, link };
+  return request?.neededBy
+    ? t('{count} {item} for {shelter}, {area}, needed by {time}. Pick up at {point}, {pointArea}. First to tap gets them: {link}', { ...values, time: dateTime(request.neededBy, { timeStyle: 'short' }) })
+    : t('{count} {item} for {shelter}, {area}. Pick up at {point}, {pointArea}. First to tap gets them: {link}', values);
+}
 
 // At most three things that need a person, most urgent first (plan 8.8).
 export function needsYou(workspace, now = new Date().toISOString()) {
@@ -57,7 +69,7 @@ function VolunteerTonight({ id, workspace, go, open, perform, busy }) {
   return (
     <div className="tonight-cards">
       {roots.map((root) => <RunCard key={root} id={id} workspace={workspace} runId={root} perform={perform} busy={busy} go={go} />)}
-      {!roots.length && <Ready workspace={workspace} open={open} busy={busy} title={t('Nothing is promised to you yet')} />}
+      {!roots.length && <Ready id={id} workspace={workspace} open={open} busy={busy} title={t('Nothing is promised to you yet')} />}
     </div>
   );
 }
@@ -127,7 +139,7 @@ function CoordinatorTonight({ id, workspace, go, open, perform, refresh, busy, s
         </div>
         <div className="tonight-side">
           <NeedsYou workspace={workspace} go={go} perform={perform} busy={busy} />
-          {ready > 0 && <Ready workspace={workspace} open={open} busy={busy} title={t('Ready to go out')} more={() => go(workspace.variant ? 'shelf' : 'overview')} />}
+          {ready > 0 && <Ready id={id} workspace={workspace} open={open} busy={busy} title={t('Ready to go out')} more={() => go(workspace.variant ? 'shelf' : 'overview')} />}
           {lot && <PassbookPreview id={id} workspace={workspace} lot={lot} go={go} />}
         </div>
       </div>
@@ -158,7 +170,7 @@ function NeedsYou({ workspace, go, perform, busy }) {
   );
 }
 
-function Ready({ workspace, open, busy, title, more }) {
+function Ready({ id, workspace, open, busy, title, more }) {
   const matches = workspace.matches.slice(0, 3);
   const point = (id) => workspace.stock.find((lot) => lot.id === id);
   return (
@@ -167,7 +179,7 @@ function Ready({ workspace, open, busy, title, more }) {
       {!matches.length && <p className="muted">{t('Nothing is waiting right now. This page updates by itself.')}</p>}
       <ul className="ready">{matches.map((match) => <li key={match.stockId + match.requestId}>
         <span><strong>{t('{count} {item} for {shelter}', { count: match.quantity, item: t(point(match.stockId)?.item ?? 'Items').toLowerCase(), shelter: shelterName(workspace, match.requestId) })}</strong>
-          <small>{t('From {point}', { point: point(match.stockId)?.name })}</small></span>
+          <small>{t('From {point}', { point: point(match.stockId)?.name })} · <a href={whatsApp(loadMessage(workspace, match, driveLink(id)))} target="_blank" rel="noopener noreferrer">{t('Share on WhatsApp')}</a></small></span>
         <button className="btn small" type="button" disabled={busy}
           onClick={() => open({ kind: 'claim', match: { ...match, source: point(match.stockId), request: workspace.requests.find((r) => r.id === match.requestId) } })}>{t('Take')}</button>
       </li>)}</ul>
