@@ -1,0 +1,87 @@
+# WarmRoute concurrency, recovery and scale QA report
+
+Task 8 from the team handoff. Everything below ran against fresh synthetic private drives on a loopback server. No AWS account, profile or deployed stack was used.
+
+- **Run date:** 19 December 2026 IST, branch `feature/stress-concurrency-tests`, based on `codex/complete-warmroute` (`6ad0496`).
+- **Machine:** Linux 7.0, Node 24.16.0, 8-core laptop. The server, the ExtendDB emulator and the load generator share one machine, so absolute latencies are pessimistic for the emulator and optimistic for the network.
+- **Raw data:** [stress-results-full.json](stress-results-full.json), written by `npm run stress`.
+
+## Commands
+
+| Purpose | Command | Time |
+| --- | --- | --- |
+| Full QA run, both storage adapters, writes the JSON above | `npm run stress` | about 70 s |
+| Small stable profile used by GitHub Actions | `npm run stress:ci` | under a minute |
+| One adapter, custom seed, custom output | `node scripts/stress.mjs --profile full --storage extend --seed 11 --json out.json` | |
+| Capacity review of the stored document only | `node scripts/stress-capacity.mjs` | 1 s |
+| Existing 50-claim replay | `node scripts/local-replay.mjs` | 3 s |
+| In-process regressions, including lost acknowledgements | `npm test` and `WARMROUTE_STORAGE=file npm test` | 5 s |
+
+The runner exits with code 1 if any invariant fails. It reports latency percentiles but never asserts on them. `--storage file` uses the single-process file adapter. `--storage extend` starts an in-memory ExtendDB table, which performs real DynamoDB conditional writes.
+
+## Invariants checked after every scenario, and during the churn run
+
+Stock available is never negative, never above the logged total and always equals total minus shipped-and-not-returned units. A request is never over-committed unless an in-transit surplus is flagged. Every delivered or return leg satisfies received + returned + unaccounted = quantity. No duplicate pickup or activity IDs. In the churn scenario these run on live reads every 40 ms while eight workers write.
+
+## Scenarios, dataset sizes and results
+
+All 205 checks per adapter passed in the final run (410 in total). Sizes shown are the `full` profile. The `ci` profile uses about a third of each.
+
+| # | Scenario | Dataset | Expected | Observed |
+| --- | --- | --- | --- | --- |
+| 1 | Existing replay | 2 stocks, 2 shelters, 50 claims | one 200, 49 clean 409s, 60 of 60 delivered | passed |
+| 2 | Indivisible bundle race | 100 volunteers, one 40-unit lot and request, run twice (shared stale plan version, then each volunteer re-reads first) | exactly one reservation | 1 winner and 99 clean 409s both times. One pickup of 40, stock available 0 |
+| 3 | Partial pool | 100 volunteers retrying like the app. Stock 40 claimed 1 unit at a time. Stock 42 claimed 5 units at a time | claimed units equal stock, never above | 40 of 40 across 40 winners. 42 of 42 across 9 winners (eight of 5 and one of 2). Stock available 0. Every volunteer ended with a claim or a sold-out answer |
+| 4 | Claims against edits | 12 volunteers claiming 5 each while a shelter cuts its request 60 → 45 → 30, and a coordinator edits stock 60 → 50 and adds a lot | no claim survives above the reduced request | request 30, reserved 30. All edits returned 200. Invariants held |
+| 5 | Lifecycle | 6 volunteers, 2 shelters, 60 units | each path accounts every unit once | see below |
+| 6 | Randomised churn | 8 workers, about 400 planned operations, seed 7: claim, collect, release, deliver (partial), return, edit request | only 200, 400, 403, 409. Invariants on every live read | 162 operations on file (97 × 200, 65 × 409) and 145 on ExtendDB (56 × 200, 89 × 409). 10 and 35 live invariant reads |
+| 7 | Interrupted writes | 50 `add-stock` writes dropped 0–4 ms after sending and resent after reconnecting, plus a cut-off claim retried three times | each action present exactly once | 50 of 50 lots once, no duplicate events. The cut-off claim produced one pickup |
+| 8 | Access matrix | 2 drives, 6 roles, 30 assertions | every forbidden call refused | passed. See below |
+| 9 | Write contention | 10, 20 and 50 simultaneous valid writes to one drive | no lost or phantom write. No valid write rejected up to 20-way | acknowledged equals stored in every case. 0 rejections at 10, 20 and 50 on ExtendDB after the fix |
+| 10 | Inventory growth | 0 → 60 stock and 60 request entries per drive, 20 reads per step | response time reported | see below |
+
+### Lifecycle paths (scenario 5)
+
+Expiry restored 10 units exactly once and produced one `expire` event despite 20 concurrent readers. A late collect on the expired reservation returned 409. Another volunteer could not release the owner's pickup (403). After the owner released, five volunteers raced for the freed stock and exactly one won. After collection, the shelter cut its request to 0, the coordinator proposed a return, the driver accepted, and a `return_due` leg held all 60 units. Three concurrent retries of one return credited 25 once. A return of 61 returned 409. The final return restored 60 of 60 and closed the leg. For a partial delivery, four concurrent identical receipts all answered 200 and recorded 8 of 12 once. Receipts with other counts were refused because the driver code is spent. Two concurrent cumulative returns of 1 credited one unit. The shelter still needed the 4 missing units until returns were recorded.
+
+### Access matrix (scenario 8)
+
+Coordinator and shelter reads of their own drive succeed. A coordinator or volunteer from another drive, an anonymous caller and a forged token all get 403 on reads and writes, and the intruder write left no data behind. Volunteers cannot add stock, edit requests, invite, record receipts or return items. A second volunteer cannot collect or release a foreign pickup. Shelters cannot claim, add stock, invite or edit another shelter's request. A wrong driver code is refused. `expire` is refused for every role. Driver codes are hidden from shelters and other volunteers. Unknown and malformed drive IDs return 404, GET on the action route 405, an oversized body 413, a non-JSON content type 415 and a missing ID 400.
+
+### Response times as inventory grows (scenario 10, milliseconds)
+
+| Entries per register | View size | Read p50 / p95, file | Read p50 / p95, ExtendDB |
+| --- | --- | --- | --- |
+| 0 | 0.3 KB | 0.4 / 0.5 | 1.4 / 1.7 |
+| 15 | 19.8 KB | 1.0 / 1.4 | 3.5 / 4.6 |
+| 30 | 39.3 KB | 2.7 / 4.5 | 5.2 / 6.5 |
+| 45 | 50.1 KB | 1.9 / 2.2 | 7.0 / 8.0 |
+| 60 | 60.9 KB | 3.7 / 6.3 | 8.2 / 10.7 |
+
+Adding an entry took 2.7 ms p50 (file) and 12 ms p50 (ExtendDB). Under contention on ExtendDB, 100 simultaneous claims took 200 ms p50 for a shared stale version and 895 ms p50 when every client read first. The 50-way write burst finished in 0.85 s on ExtendDB (26 ms on the file adapter).
+
+## Defects found and fixed on this branch
+
+1. **Activity and action-ID history grew without limit.** The documentation promises the newest 60 events and 240 action IDs, but `server/domain.mjs` kept everything. Measured with one lot edited repeatedly: 30 KB after 100 actions, 295 KB after 1,000 and 590 KB after 2,000. The 350,000-byte guard would therefore refuse every further write, permanently, after about 1,190 actions on any drive. Now bounded: the document plateaus at 25 KB. `server/resilience.test.mjs` and the capacity review guard it.
+2. **Valid writes failed under contention.** `server/api.mjs` retried a lost conditional write five times with no pause. On ExtendDB, 14 simultaneous valid writes lost 7 of them with "Another update arrived first". After raising the limit to 14 attempts with random exponential backoff, 14-way, 20-way and 50-way bursts lose none. Every retry still re-reads the drive and repeats the version-conditional write, so a change can never apply twice. The change does not touch the stored data format, conditional writes or inventory totals.
+
+## Storage limits
+
+| Dataset | Stored JSON | Headroom to the 350,000-byte guard |
+| --- | --- | --- |
+| Every documented cap, ordinary text | 175 KB | 175 KB |
+| Every documented cap, worst-case 3-byte UTF-8 text | 262 KB | 88 KB |
+| Invitations | 154 bytes each | about 1,150 fit in an otherwise full drive |
+
+At every cap, building the view took 1.4–2.3 ms and applying a change about 1 ms. DynamoDB's 400 KB item limit is also respected. The document cannot reach it because the 350,000-byte guard rejects first.
+
+## Unresolved risks
+
+1. **Claims are serialised by the plan-version gate.** A claim must carry the current workspace version, so each round admits one winner. With 100 volunteers retrying for a 40-unit pool, ExtendDB needed 2,459 conflicts and up to 36 rounds, about 39 s in total. The file adapter took 0.6 s. This is safe, with no oversell in any run, but slow for a large crowd. A server-side rebase for claims whose offer is still available would fix it. It changes claim semantics, so it needs the team's decision.
+2. **No AWS evidence.** ExtendDB reproduces conditional writes but not DynamoDB throttling, Lambda cold starts or timeouts, or API Gateway behaviour. The template limits bursts to 20 requests, which matches the 20-way case tested here. The 50-way case is beyond what the deployed stage admits. A DynamoDB throttle would surface as the generic 500.
+3. **Network interruption coverage.** Client aborts mid-request and a store that saves but fails to answer (and the reverse) are tested. A server process killed mid-write, a Lambda timeout and partial-response truncation are not.
+4. **Retry window.** Only the newest 240 action IDs are remembered. A creating action retried after that is refused (409, record ID in use). A delivery or return retry is idempotent by state. A very late retry of an edit could re-apply an old value over a newer one.
+5. **Invitations are never pruned or revoked**, so a long-lived drive loses room at 154 bytes each.
+6. **Reopen versus expiry.** In private drives a reservation expires at its pickup cutoff and reads release it first, so a missed pickup can be reopened only before the cutoff has passed. This was read from the code. The reopen path was not stress-tested.
+7. **Public demo drives are not covered.** Every scenario uses private role-based drives. Public demo links are open to everyone by design.
+8. **Latency figures** come from a single shared machine and show the shape of the cost, not production capacity.

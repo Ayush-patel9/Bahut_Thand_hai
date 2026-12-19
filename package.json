@@ -11,6 +11,8 @@
     "build": "vite build",
     "start": "node server/http.mjs",
     "test": "node --test",
+    "stress": "node scripts/stress.mjs --profile full --json docs/qa/stress-results-full.json",
+    "stress:ci": "node scripts/stress.mjs --profile ci",
     "package:aws": "npm run build && node scripts/package-aws.mjs",
     "db:init": "node scripts/create-table.mjs",
     "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs"

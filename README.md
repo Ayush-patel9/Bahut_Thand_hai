@@ -85,7 +85,10 @@ npm run build
 node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
 node scripts/incident-checks.mjs
+npm run stress:ci
 ```
+
+`npm run stress` runs the 100-volunteer race, partial-pool, edit, expiry, reassignment, retry, interruption, access and scale scenarios on both storage adapters and writes `docs/qa/stress-results-full.json`. `npm run stress:ci` is the small profile used in CI. The [QA report](docs/qa/STRESS_QA_REPORT.md) lists commands, dataset sizes, results and open risks.
 
 The suite covers forced concurrent reads and stale writes. The file adapter skips one DynamoDB-specific expiry check. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests with Node 22, checks both storage modes, prepares the Lambda package locally, runs the HTTP checks and replay, and exercises the built app in Chrome. It has read-only repository permissions and no deployment step.
 
