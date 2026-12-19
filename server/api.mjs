@@ -94,7 +94,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if (read) return json(200,{workspace:view(current,member)});
       authorize(current,member,command);
       const input = {...command,role:member.role,actor:member.actor};
-      if (input.type === 'invite') {
+      if (['invite', 'add-volunteer', 'reissue-invite'].includes(input.type)) {
         if (!UUID.test(input.key)) throw new DomainError('Invalid invitation.');
         input.hash = digest(input.key);
       }

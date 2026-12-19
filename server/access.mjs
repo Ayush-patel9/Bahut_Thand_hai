@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DomainError, workspaceView } from './domain.mjs';
+import { directoryView } from './directory.mjs';
 
 export const digest = key => createHash('sha256').update(key).digest('hex');
 
@@ -8,6 +9,7 @@ export function identify(state, authorization) {
   const key = authorization?.startsWith('Bearer ') && authorization.slice(7);
   const member = key && state.access.find(a => a.hash === digest(key));
   if (!member || (member.until && member.until<=Date.now())) throw new DomainError('Open your private invitation link to continue.',403);
+  if (member.disabled) throw new DomainError('A coordinator paused your access. Ask them to reactivate it.',403);
   const {role,actor,scope} = member;
   return {role,actor,scope,passkey:Boolean(member.credential)};
 }
@@ -20,7 +22,7 @@ export function present(state, storage, member) {
   view.incidents=view.incidents.filter(i=>['coordinator','demo'].includes(member.role) ||
     (member.role==='shelter' && i.requestId===member.scope) ||
     (member.role==='volunteer' && (i.reportedBy.actor===member.actor || owners.get(i.pickupId)===member.actor)));
-  return {...view, member};
+  return {...view, member, directory: directoryView(state, view, member)};
 }
 
 export function authorize(state, member, cmd) {
@@ -30,15 +32,16 @@ export function authorize(state, member, cmd) {
   if (role === 'demo' && cmd.type !== 'invite') return;
   const allowed =
     (role === 'coordinator' && ['pledge','receive-pledge','cancel-pledge','invite','add-request','edit-request','add-stock','edit-stock',
-      'return-items','revise-run','decline-plan','free-items','reopen','release',
+      'return-items','revise-run','decline-plan','free-items','reopen','release','add-shelter','edit-shelter','set-shelter-active',
+      'add-volunteer','edit-volunteer','set-volunteer-active','reissue-invite','reassign',
       'correct-receipt','report-incident','update-incident','resolve-incident'].includes(cmd.type)) ||
     (role === 'shelter' && ((cmd.type === 'edit-request' && scope === cmd.targetId) ||
       (cmd.type === 'deliver' && scope === p?.requestId) ||
       (cmd.type === 'report-incident' && scope === p?.requestId && p?.status === 'delivered'))) ||
-    (role === 'volunteer' && (['claim','claim-reopened'].includes(cmd.type) ||
+    (role === 'volunteer' && ((cmd.type === 'edit-volunteer' && cmd.targetId === actor) || ['claim','claim-reopened'].includes(cmd.type) ||
       (p?.owner === actor && ['collect','release','accept-plan','decline-plan','report-incident'].includes(cmd.type))));
   if (!allowed) throw new DomainError('Your invite does not allow this action.',403);
-  if (['claim','claim-reopened','collect','edit-request','edit-stock','deliver'].includes(cmd.type)
+  if (['claim','claim-reopened','collect','edit-request','edit-stock','deliver','reassign'].includes(cmd.type)
       && cmd.planVersion !== state.version && !state.applied.includes(cmd.id))
     throw new DomainError('Workspace changed. Check quantities and try again.',409);
   if (cmd.type === 'add-stock' && cmd.inspected !== true) throw new DomainError('Confirm inspection first.');

@@ -62,6 +62,12 @@ export function eventsFor(before, after, context = {}) {
       add(coordinators, 'expiries', `expired:${p.id}`, 'A reservation expired',
         `${p.volunteer} did not collect ${unitsOf(after, p)} for ${where}. The items are available again.`, { pickupId: p.id });
     }
+    if (b.owner && p.owner && b.owner !== p.owner && p.status !== 'released') {
+      add(owner(b), 'changes', `reassigned:${p.id}:${p.assignedAt ?? after.version}`, 'Your pickup was reassigned',
+        `A coordinator moved the pickup for ${where} to ${p.volunteer}.`, { pickupId: p.id });
+      add(owner(p), 'changes', `assigned:${p.id}:${p.assignedAt ?? after.version}`, 'A pickup was assigned to you',
+        `You now have ${unitsOf(after, p)} for ${where}${p.status === 'claimed' ? `. Collect it by ${p.pickupBy}` : ''}.`, { pickupId: p.id });
+    }
     if (b.status === 'claimed' && p.status === 'open' && p.owner) {
       add(owner(p), 'changes', `reopened:${p.id}`, 'Your pickup was reopened',
         `A coordinator opened the pickup for ${where} to another volunteer.`, { pickupId: p.id });

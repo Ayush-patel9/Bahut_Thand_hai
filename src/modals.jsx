@@ -26,6 +26,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
         event.preventDefault();
         const form = event.currentTarget;
         const values = Object.fromEntries(new FormData(form));
+        if (!values.shelterId) delete values.shelterId;
         if (!isStock) {
           const input = form.elements.neededBy;
           const neededBy = input.value === savedDeadline ? entry?.neededBy ?? null : readLocalTime(input);
@@ -46,6 +47,17 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
         submit({ ...values, ...(isStock && {inspected:true}), ...(entry && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
+        {!entry && !isStock && workspace.directory?.shelters?.some((s) => s.active) && <label>Shelter from your directory (optional)
+          <Select name="shelterId" defaultValue="" onChange={(e) => {
+            const s = workspace.directory.shelters.find((row) => row.id === e.target.value);
+            if (!s) return;
+            const f = e.target.form.elements;
+            f.name.value = s.name; f.area.value = s.area;
+            f.latitude.value = s.mapPoint?.[0] ?? ''; f.longitude.value = s.mapPoint?.[1] ?? '';
+          }}>
+            <option value="">Not in the directory</option>
+            {workspace.directory.shelters.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name} · {s.area}</option>)}
+          </Select></label>}
         {!entry && <>
           <label>{name}<input name="name" required maxLength={80} autoFocus placeholder={isStock ? 'e.g. Campus winter drive' : 'e.g. Community night shelter'} /></label>
           <label>Locality<input name="area" required maxLength={60} placeholder="e.g. Civil Lines" /></label>
@@ -108,8 +120,10 @@ function PickupTimeField() {
   </label>;
 }
 
-export function ClaimDialog({ modal, onClose, submit, busy, error }) {
+export function ClaimDialog({ modal, onClose, submit, busy, error, profile }) {
   const { match, pickup, planVersion } = modal;
+  // A volunteer's saved capacity caps what they can reserve. The server enforces the same limit.
+  const carry = Math.min(match.quantity, profile?.capacity ?? match.quantity);
   return (
     <Dialog title={pickup ? 'Take over this pickup' : 'Claim this pickup'} onClose={onClose} busy={busy}>
       <MatchSummary match={match} />
@@ -125,10 +139,11 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
         submit(command, pickup ? 'Replacement pickup confirmed.' : 'Pickup claimed.');
       }}>
         <div className={pickup ? undefined : 'form-grid claim-fields'}>
-          <label>Volunteer name<input name="volunteer" autoFocus required maxLength={48} placeholder="e.g. Aditi" /></label>
-          {!pickup && <label>Items to reserve<input name="quantity" type="number" required min={1} max={match.quantity} defaultValue={match.quantity} /></label>}
+          <label>Volunteer name<input name="volunteer" autoFocus required maxLength={48} placeholder="e.g. Aditi" defaultValue={profile?.name} /></label>
+          {!pickup && <label>Items to reserve<input name="quantity" type="number" required min={1} max={carry} defaultValue={carry} /></label>}
         </div>
-        <label>Carrying capacity in items<input type="number" min="1" max="999" name="capacity" defaultValue={match.quantity} required/></label>
+        <label>Carrying capacity in items<input type="number" min="1" max={profile?.capacity ?? 999} name="capacity" defaultValue={carry} required/></label>
+        {profile && <small>Your profile: {profile.transport}, up to {profile.capacity} items{profile.availability === 'unavailable' ? '. You are marked unavailable' : ''}.</small>}
         <small>Allow {travelMinutes(match.source,match.request)} minutes after pickup for this estimated trip.</small>
         <PickupTimeField />
         <ErrorMessage message={error} />

@@ -1,5 +1,6 @@
 import {Dispatch,Alerts} from './Dispatch.jsx';
 import { Notifications, useNotifications } from './Notifications.jsx';
+import { InviteDialog, People, ReassignDialog, ShelterDialog, VolunteerDialog } from './Directory.jsx';
 import { Passkey } from './Verify.jsx';
 import { SupplyDialog,RevisionDialog, Load } from './drive.jsx';
 import { Dialog, statusNames } from './ui.jsx';
@@ -7,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowUpRight, Bell, Building2, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
-  LayoutGrid, Link2, Menu, Package, Plus, ShieldAlert, Snowflake, Truck, X,
+  LayoutGrid, Link2, Menu, Package, Plus, ShieldAlert, Snowflake, Truck, Users, X,
 } from 'lucide-react';
 import '@fontsource-variable/manrope';
 import './styles.css';
@@ -24,6 +25,7 @@ const pages = [
   { id: 'incidents', title: 'Incidents', icon: ShieldAlert },
   { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
   { id: 'activity', title: 'Activity', icon: History },
+  { id: 'people', title: 'People & shelters', icon: Users },
   { id: 'notifications', title: 'Notifications', icon: Bell },
 ];
 
@@ -194,7 +196,7 @@ function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
         </button>
         <nav aria-label="Main navigation">
           <p>WORKSPACE</p>
-          {pages.filter(({ id }) => id !== 'notifications' || (workspace && workspace.member.role !== 'demo')).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
+          {pages.filter(({ id }) => (id !== 'notifications' || (workspace && workspace.member.role !== 'demo')) && (id !== 'people' || workspace?.member.role === 'coordinator')).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
             aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{title}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread}</span>}</button>)}
         </nav>
         {workspace && <div className="sidebar-bottom">
@@ -452,15 +454,22 @@ function App() {
             investigate={(incident) => submit({ type: 'update-incident', targetId: incident.id, expectedStatus: incident.status, status: 'investigating' },
               'Report moved to investigating.', false)} />}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
+          {workspace && page === 'people' && workspace.directory?.volunteers && <People workspace={workspace} open={open} busy={busy} send={submit} />}
           {workspace && page === 'notifications' && centre.available && <Notifications centre={centre} go={go} />}
         </main>
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
-      {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'claim' && <ClaimDialog profile={workspace.directory?.profile} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog privateDrive={workspace.member.role!=='demo'} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'correct' && <CorrectionDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'report' && <ReportDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'resolve' && <ResolveDialog workspace={workspace} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'shelter' && <ShelterDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'volunteer' && <VolunteerDialog id={session.id} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError}
+        perform={async (command) => { const result = await sendCommand(command); update(session.id, result.workspace); }} />}
+      {session && modal?.kind === 'invite' && <InviteDialog id={session.id} modal={modal} onClose={close}
+        perform={async (command) => { const result = await sendCommand(command); update(session.id, result.workspace); }} />}
+      {session && modal?.kind === 'reassign' && <ReassignDialog workspace={workspace} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog workspace={workspace} invite={async(inviteRole,scope)=>{
         const key=crypto.randomUUID();

@@ -497,3 +497,21 @@ This section records the design for notifications (handoff task 3).
 | Verified | server tests (recipient scoping, preferences, repeated sweeps, changed deadline, bad subscriptions, access control), push tests, and a Chrome check with a stand-in subscription |
 
 Known limits: at-most-once delivery around a crash, no email or SMS fallback, no quiet hours, and push delivery is best effort (the browser or the device's power-saving mode may delay it).
+
+## Shelter and volunteer directories
+
+This section records the design for the directories (handoff task 4).
+
+| Concern | Decision |
+| --- | --- |
+| Storage | `workspace.shelters` and `workspace.volunteers` in the versioned document. Volunteer records are keyed by the member's access ID. Every change is a conditional, idempotent, audited command. |
+| Commands | `add-shelter`, `edit-shelter`, `set-shelter-active`, `add-volunteer`, `edit-volunteer`, `set-volunteer-active`, `reissue-invite`, `reassign` (implemented in `server/directory.mjs`). |
+| Permissions | Coordinators only, except `edit-volunteer` on one's own profile. Enforced in `authorize`, again inside the commands, and by `identify`, which rejects a deactivated member before any action runs. |
+| Read model | computed from the ledger on each read (`directoryView`), never stored: stats cannot drift from the real deliveries. Coordinators get everything, a volunteer their own profile, a shelter its own record, demo and other drives nothing. |
+| Matching | `claim` and `reassign` check availability, carrying capacity and the one-live-load rule. |
+| Reassignment | the same pickup changes owner. Its ID, reservation, receipt history and handoff code stay, so uniqueness cannot be broken. History in `pickup.assignments`. Gated by `planVersion`, so two coordinators cannot both succeed. |
+| Invitations | the raw key never reaches storage, only its SHA-256. `reissue-invite` replaces the hash and removes any passkey. |
+| Caps | 40 shelters, 40 volunteers, five assignments of history per pickup |
+| Verified | server tests (permissions, privacy, caps, reassignment rules and race, deactivation with a live load, invite rotation, ledger-based stats, notifications) and a Chrome check of the whole flow |
+
+Known limits: shelters are matched to old requests by name and locality, there is no merge or delete (deactivate instead), on-time uses the request deadline only, and a deactivated volunteer's pickup keeps expiring on its own lease if nobody reassigns it.

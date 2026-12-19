@@ -1,3 +1,4 @@
+import { directoryCommand } from './directory.mjs';
 export const ITEMS = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 export const PRIORITIES = ['Urgent', 'High', 'Normal'];
 
@@ -395,6 +396,16 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       message = 'Created a private '+role+' invitation.';
       break;
     }
+    case 'add-shelter':
+    case 'edit-shelter':
+    case 'set-shelter-active':
+    case 'add-volunteer':
+    case 'edit-volunteer':
+    case 'set-volunteer-active':
+    case 'reissue-invite':
+    case 'reassign':
+      message = directoryCommand(next, command, now, { DomainError, cleanText, choice, quantity, findRow, setMapPoint, readTime });
+      break;
     case 'revise-run': {
       const {actor,role,...revision} = command;
       if (!next.access) message = reviseRun(next, revision, now, extraIds);
@@ -451,6 +462,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         entry.priority = choice(command.priority, PRIORITIES, 'Priority');
         entry.createdAt = now;
         entry.neededBy = readTime(command.neededBy, 'delivery');
+        if (command.shelterId !== undefined && command.shelterId !== null) {
+          const shelter = (next.shelters ?? []).find(s => s.id === command.shelterId);
+          if (!shelter) throw new DomainError('Shelter could not be found in the directory.', 404);
+          if (!shelter.active) throw new DomainError('This shelter is deactivated. Reactivate it before adding requests.', 409);
+          entry.shelterId = shelter.id;
+        }
       }
       list.unshift(entry);
       message = isStock
@@ -517,6 +534,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         throw new DomainError('Finish or return your current load before claiming another.',409);
       }
       if (amount > capacity) throw new DomainError('This load exceeds carrying capacity.');
+      if (next.access) {
+        // A volunteer's directory profile limits what they can take on.
+        const profile = (next.volunteers ?? []).find(v => v.actor === command.actor);
+        if (profile?.availability === 'unavailable') throw new DomainError('Your profile says you are unavailable. Mark yourself available to claim a pickup.', 409);
+        if (profile && amount > profile.capacity) throw new DomainError(`This load is bigger than the ${profile.capacity} items in your profile.`, 409);
+      }
       if (!fresh(request,now)) throw new DomainError('Reconfirm the shelter request first.',409);
       const minutes = travelMinutes(source,request);
       const eta = etaAt(pickupBy || now, minutes);
@@ -840,7 +863,7 @@ function reviseRun(next, command, now, extraIds) {
 }
 
 function checkId(workspace,id) {
-  if ([...workspace.stock,...workspace.requests,...workspace.pickups,...(workspace.incidents ?? [])].some(row => row.id === id || row.revision?.previousId === id)) {
+  if ([...workspace.stock,...workspace.requests,...workspace.pickups,...(workspace.incidents ?? []),...(workspace.shelters ?? [])].some(row => row.id === id || row.revision?.previousId === id)) {
     throw new DomainError('Record ID already used. Refresh and retry.',409);
   }
 }

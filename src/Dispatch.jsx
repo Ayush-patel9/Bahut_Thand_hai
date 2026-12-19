@@ -4,6 +4,7 @@ import {Button,Select} from './ui.jsx';
 import {bestRoute,summary} from './dispatch.mjs';
 import {ITEMS,travelMinutes} from '../server/domain.mjs';
 import {LiveTrips,ShareLocation} from './Tracking.jsx';
+import {MyProfile} from './Directory.jsx';
 
 const places={'Delhi NCR':[28.6139,77.209],'Kolkata':[22.5726,88.3639]};
 const labels={
@@ -172,6 +173,7 @@ export function Dispatch({workspace:w,id,send,busy,go}){
         {p.status==='claimed' && <Button disabled={busy} onClick={()=>send({type:'collect',targetId:p.id},t[28])}>{t[28]}</Button>}
         {p.proposal && <><p>{p.proposal.preview}</p>{['accept-plan','decline-plan'].map((type,i)=><Button key={type} disabled={busy} onClick={()=>send({type,targetId:p.id,proposalId:p.proposal.id},t[26+i])}>{t[26+i]}</Button>)}</>}
       </div>)}</section>}
+    {w.member.role==='volunteer' && <MyProfile workspace={w} send={send} busy={busy}/>}
     {w.member.role==='coordinator' && w.member.role!=='demo' && <LiveTrips id={id} workspace={w}/>}
     <ShortageMap requests={w.requests} demo={w.mode==="demo"} lang={lang} t={t} item={item} setItem={setItem}/>
     <div className="field-columns"><section className="panel"><h2>{t[3]}</h2>
