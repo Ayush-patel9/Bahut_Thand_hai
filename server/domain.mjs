@@ -1,5 +1,7 @@
 import { directoryCommand } from './directory.mjs';
-export const ITEMS = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
+import { ITEMS, SIZES, catalogView, itemsOf, sizedOf, sizesOf } from './catalog.mjs';
+import { archiveCommand, catalogCommand, importCommand, importPlan, MAX_ACTIVE_RECORDS, MAX_TOTAL_RECORDS } from './records.mjs';
+export { ITEMS, SIZES };
 export const PRIORITIES = ['Urgent', 'High', 'Normal'];
 
 const MAX_ACTIVITY = 60;
@@ -171,7 +173,6 @@ function shares(requests, supply, totalNeeded) {
   return requests.map((request, index) => covered[index] - (request.quantity - request.remaining));
 }
 
-export const SIZES = ['Adult S','Adult M','Adult L','Adult XL','Child S','Child M','Child L'];
 const compatible = (a,b) => a.item === b.item && (a.size || '') === (b.size || '');
 const etaAt = (start, minutes) => new Date(Date.parse(start) + minutes * 60000).toISOString();
 export function travelMinutes(a,b) {
@@ -249,8 +250,9 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
     if (!pickupsByRequest.has(pickup.requestId)) pickupsByRequest.set(pickup.requestId, []);
     pickupsByRequest.get(pickup.requestId).push(pickup);
   }
-  const stock = workspace.stock.map((entry) => ({ ...entry, available: entry.quantity - (stockUsed.get(entry.id) ?? 0),
-    unaccounted: missing.get(entry.id) ?? 0, writtenOff: writtenOff.get(entry.id) ?? 0 }));
+  // Archived entries stay in the view so old pickups and receipts can still name them, but they offer and need nothing.
+  const stock = workspace.stock.map((entry) => ({ ...entry, available: entry.archivedAt ? 0 : entry.quantity - (stockUsed.get(entry.id) ?? 0),
+    archived: Boolean(entry.archivedAt), unaccounted: missing.get(entry.id) ?? 0, writtenOff: writtenOff.get(entry.id) ?? 0 }));
   const deadlineOrder = (request) => request.neededBy ? Number(request.neededBy <= now) : 2;
   const requests = workspace.requests.map((entry) => {
     const fulfilled = delivered.get(entry.id) ?? 0;
@@ -274,8 +276,9 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
     const needsVolunteer = deliveries.reduce((sum, pickup) =>
       sum + (pickup.missed || pickup.status === 'open' ? pickup.quantity : 0), 0);
     return {
-      ...entry, delivered: fulfilled, reserved: committed - fulfilled, remaining: Math.max(0,entry.quantity - committed),
-      stale, outstanding, excess, inbound, gap: stale || !entry.neededBy ? null : Math.max(0,outstanding-inbound),
+      ...entry, archived: Boolean(entry.archivedAt), delivered: fulfilled, reserved: committed - fulfilled,
+      remaining: entry.archivedAt ? 0 : Math.max(0,entry.quantity - committed),
+      stale, outstanding: entry.archivedAt ? 0 : outstanding, excess, inbound, gap: entry.archivedAt || stale || !entry.neededBy ? null : Math.max(0,outstanding-inbound),
       deliveredOnTime, needsVolunteer, overdue: Boolean(entry.neededBy && entry.neededBy <= now && fulfilled < entry.quantity),
       planned: 0, sharedShortage: false,
     };
@@ -291,7 +294,9 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
   return {
     mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
     checkedAt: now, pledges:workspace.pledges??[], stock, requests, matches, pickups, incidents: workspace.incidents ?? [],
-    activity: workspace.activity,
+    activity: workspace.activity, title: workspace.title ?? null, catalog: catalogView(workspace),
+    imports: workspace.imports ?? [],
+    limits: { active: MAX_ACTIVE_RECORDS, total: MAX_TOTAL_RECORDS },
   };
 }
 
@@ -363,6 +368,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
   switch (command.type) {
     case 'pledge': {
       const lot=findRow(next.stock,command.stockId,'Receiving lot');
+      if(lot.archivedAt)throw new DomainError('That collection point is archived. Restore it first.',409);
       const amount=quantity(command.quantity);
       next.pledges??=[];
       next.pledges.push({id:command.id,stockId:lot.id,quantity:amount,status:'pending',at:now});
@@ -406,6 +412,17 @@ export function applyCommand(workspace, command, now, extraIds = []) {
     case 'reassign':
       message = directoryCommand(next, command, now, { DomainError, cleanText, choice, quantity, findRow, setMapPoint, readTime });
       break;
+    case 'import-records':
+      message = importCommand(next, command, now, { DomainError, cleanText, PRIORITIES, readTime });
+      break;
+    case 'archive-record':
+    case 'restore-record':
+      message = archiveCommand(next, command, now, { DomainError, cleanText, findRow, unaccountedOf });
+      break;
+    case 'set-catalog':
+    case 'rename-workspace':
+      message = catalogCommand(next, command, now, { DomainError, cleanText });
+      break;
     case 'revise-run': {
       const {actor,role,...revision} = command;
       if (!next.access) message = reviseRun(next, revision, now, extraIds);
@@ -445,13 +462,14 @@ export function applyCommand(workspace, command, now, extraIds = []) {
     case 'add-request': {
       const isStock = command.type === 'add-stock';
       const list = isStock ? next.stock : next.requests;
-      if (list.length >= 60) throw new DomainError('This demo workspace holds up to 60 entries of each kind.', 409);
+      if (list.filter(row => !row.archivedAt).length >= MAX_ACTIVE_RECORDS) throw new DomainError(`This workspace holds up to ${MAX_ACTIVE_RECORDS} active entries of each kind. Archive finished ones first.`, 409);
+      if (list.length >= MAX_TOTAL_RECORDS) throw new DomainError(`This workspace keeps at most ${MAX_TOTAL_RECORDS} entries of each kind, archived ones included.`, 409);
       const entry = {
         id: command.id, name: cleanText(command.name, isStock ? 'Collection point' : 'Shelter'),
-        area: cleanText(command.area, 'Locality', 60), item: choice(command.item, ITEMS, 'Item'),
+        area: cleanText(command.area, 'Locality', 60), item: choice(command.item, itemsOf(next), 'Item'),
         quantity: quantity(command.quantity),
       };
-      if (entry.item === 'Jackets') entry.size = choice(command.size, SIZES, 'Jacket size');
+      if (sizedOf(next).includes(entry.item)) entry.size = choice(command.size, sizesOf(next), `${entry.item} size`);
       if (isStock) {
         entry.inspected = command.inspected !== false;
         setMapPoint(entry,command.mapPoint);
@@ -479,6 +497,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
     case 'edit-request': {
       const isStock = command.type === 'edit-stock';
       const entry = findRow(isStock ? next.stock : next.requests, command.targetId, 'The entry');
+      if (entry.archivedAt) throw new DomainError('This entry is archived. Restore it before editing.', 409);
       const revised = !isStock && next.pickups.some(p => p.revision &&
         (p.requestId === entry.id || p.revision.fromRequestId === entry.id));
       if ((revised || command.planVersion !== undefined) && command.planVersion !== workspace.version) {
@@ -524,6 +543,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       }
       const source = findRow(next.stock, previous?.stockId ?? command.stockId, 'Collection point stock');
       const request = findRow(next.requests, previous?.requestId ?? command.requestId, 'Shelter request');
+      if (source.archivedAt || request.archivedAt) throw new DomainError('That stock or request is archived, so it is not in the delivery plan.', 409);
       const volunteer = cleanText(command.volunteer, 'Volunteer name', 48);
       const pickupBy = pickupTime(command.pickupBy, request.neededBy, now, replacing || Boolean(request.neededBy));
       const amount = previous?.quantity ?? quantity(command.quantity);
@@ -826,6 +846,7 @@ function reviseRun(next, command, now, extraIds) {
   const view = workspaceView(next, undefined, now);
   const source = findRow(view.requests, parent.requestId, 'Original shelter');
   const target = toRequestId === null ? null : findRow(view.requests, toRequestId, 'Alternate shelter');
+  if (target?.archived) throw new DomainError('That shelter request is archived.',409);
   if (target && !alternateFor(source,target)) throw new DomainError('Choose a different shelter with room for this item.',409);
   if (next.access && !view.pickups.find(p=>p.id===targetId).surplus)
     throw new DomainError('Choose a load marked with surplus.',409);
@@ -867,3 +888,7 @@ function checkId(workspace,id) {
     throw new DomainError('Record ID already used. Refresh and retry.',409);
   }
 }
+
+// Browser preview of an import: the same rules the server applies when the import is confirmed.
+export const previewImport = (workspace, kind, rows, options = {}, now = new Date().toISOString()) =>
+  importPlan(workspace, kind, rows, options, now, { DomainError, cleanText, PRIORITIES, readTime });

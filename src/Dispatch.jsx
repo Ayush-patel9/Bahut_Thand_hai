@@ -67,7 +67,7 @@ function Pledges({workspace:w,send,busy}){
       const fields=new FormData(e.currentTarget);
       send({type:'pledge',stockId:fields.get('lot'),quantity:Number(fields.get('amount'))},'Pledge pending inspection.');
     }}>
-      <Select name="lot" aria-label="Receiving lot" required>{w.stock.map(s=><option key={s.id} value={s.id}>{s.name} · {s.item} {s.size}</option>)}</Select>
+      <Select name="lot" aria-label="Receiving lot" required>{w.stock.filter(s=>!s.archived).map(s=><option key={s.id} value={s.id}>{s.name} · {s.item} {s.size}</option>)}</Select>
       <input type="number" aria-label="Pledged count" name="amount" min="1" max="999" required placeholder="Count"/>
       <Button type="submit" disabled={busy||!w.stock.length}>Log pledge</Button>
     </form>
@@ -91,6 +91,7 @@ function Pledges({workspace:w,send,busy}){
 }
 
 function Planner({w,t,city}){
+  const itemLabel=name=>ITEMS.includes(name)?t[19+ITEMS.indexOf(name)]:name;
   const [start,setStart]=useState(w.stock[0]?.id);
   const [ids,setIds]=useState([]);
   const [pins,setPins]=useState({});
@@ -122,10 +123,10 @@ function Planner({w,t,city}){
     }catch(e){setAnswer({key,text:e.message})}finally{setRunning(false)}
   }
   return <section className="panel"><h2>{t[8]}</h2>
-    <label>{t[9]}<Select onChange={e=>setStart(e.target.value)} value={start||''}>{w.stock.map(s=><option key={s.id} value={s.id}>{s.name} · {s.area}</option>)}</Select></label>
+    <label>{t[9]}<Select onChange={e=>setStart(e.target.value)} value={start||''}>{w.stock.filter(s=>!s.archived).map(s=><option key={s.id} value={s.id}>{s.name} · {s.area}</option>)}</Select></label>
     <h3>{t[10]} · {points.length-1}/6</h3>
     {stops.map(r=><label key={r.id}><input type="checkbox" checked={ids.includes(r.id)} disabled={!ids.includes(r.id)&&points.length>=7}
-      onChange={e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(x=>x!==r.id))}/> {r.name} · {r.area} · {r.outstanding} {t[19+ITEMS.indexOf(r.item)]}</label>)}
+      onChange={e=>setIds(e.target.checked?[...ids,r.id]:ids.filter(x=>x!==r.id))}/> {r.name} · {r.area} · {r.outstanding} {itemLabel(r.item)}</label>)}
     <Button disabled={running||!depot||points.length<2} onClick={()=>route(false)}>{t[11]}</Button>
     <details><summary>{t[12]} · OpenStreetMap / OSRM</summary>
       <small>Only submit public meeting points. Coordinates go to the OSRM demo service. No live traffic or service time. This preview never changes a mission.</small>
@@ -143,6 +144,8 @@ export function Dispatch({workspace:w,id,send,busy,go}){
   const [alerts,toggle]=useAlerts(id,w.member.actor);
   const [item,setItem]=useState(w.requests[0]?.item||ITEMS[0]);
   const t=labels[lang]||labels.en;
+  // Built-in categories are translated. Categories a coordinator adds show under their own name.
+  const itemLabel=name=>ITEMS.includes(name)?t[19+ITEMS.indexOf(name)]:name;
   const s=summary(w,item);
   const trips=w.pickups.filter(p=>p.owner===w.member.actor && ['in_transit','claimed','return_due'].includes(p.status));
   async function loadWeather(){
@@ -168,14 +171,14 @@ export function Dispatch({workspace:w,id,send,busy,go}){
       }}>{t[15]} {alerts?'✓':'○'}</Button><Button onClick={()=>go('pickups')}>{t[16]}</Button></div>
       {!trips.length && <p>{t[29]}</p>}
       {w.member.role!=='demo' && <ShareLocation id={id} trips={trips}/>}
-      {trips.map(p=><div key={p.id} className="field-record"><b>{p.quantity} {t[19+ITEMS.indexOf(w.requests.find(r=>r.id===p.requestId).item)]} → {p.status==='return_due'?w.stock.find(r=>r.id===p.stockId).name:w.requests.find(r=>r.id===p.requestId).name}</b>
+      {trips.map(p=><div key={p.id} className="field-record"><b>{p.quantity} {itemLabel(w.requests.find(r=>r.id===p.requestId).item)} → {p.status==='return_due'?w.stock.find(r=>r.id===p.stockId).name:w.requests.find(r=>r.id===p.requestId).name}</b>
         <p>{p.status==='claimed'?t[25]:t[24]} · {new Date(p.status==='claimed'?p.pickupBy:p.eta).toLocaleString(lang+'-IN')}</p>
         {p.status==='claimed' && <Button disabled={busy} onClick={()=>send({type:'collect',targetId:p.id},t[28])}>{t[28]}</Button>}
         {p.proposal && <><p>{p.proposal.preview}</p>{['accept-plan','decline-plan'].map((type,i)=><Button key={type} disabled={busy} onClick={()=>send({type,targetId:p.id,proposalId:p.proposal.id},t[26+i])}>{t[26+i]}</Button>)}</>}
       </div>)}</section>}
     {w.member.role==='volunteer' && <MyProfile workspace={w} send={send} busy={busy}/>}
     {w.member.role==='coordinator' && w.member.role!=='demo' && <LiveTrips id={id} workspace={w}/>}
-    <ShortageMap requests={w.requests} demo={w.mode==="demo"} lang={lang} t={t} item={item} setItem={setItem}/>
+    <ShortageMap requests={w.requests.filter(r=>!r.archived)} items={w.catalog.items} demo={w.mode==="demo"} lang={lang} t={t} item={item} setItem={setItem}/>
     <div className="field-columns"><section className="panel"><h2>{t[3]}</h2>
       {s.regions.length===0 && <p>{t[14]}</p>}
       {s.regions.map(([area,n])=><div className="heat" key={area} style={{backgroundColor:'rgba(230,106,48,'+(0.04+0.42*n/Math.max(1,s.regions[0][1]))+')'}}><span>{area}</span><b>{n}</b></div>)}

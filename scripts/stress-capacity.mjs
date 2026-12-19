@@ -50,6 +50,17 @@ export function fullWorkspace({ text, access = 20 } = {}) {
     active: true, createdAt: now, updatedAt: now, mapPoint: [28.68, 77.22] }));
   workspace.volunteers = Array.from({ length: 40 }, () => ({ actor: randomUUID(), name: word(48), transport: 'Motorcycle', capacity: 999, phone: '+91 98765 43210',
     availability: 'available', active: true, createdAt: now, updatedAt: now }));
+  // Records management: 60 archived entries of each kind on top of the 60 active ones (the 120 total), 20 import records and a full catalog.
+  for (let i = 0; i < 60; i++) {
+    const area = word(60);
+    workspace.stock.push({ id: randomUUID(), name: word(80), area, item: items[i % 4], quantity: 999, inspected: true, archivedAt: now, archiveReason: word(160), importId: randomUUID() });
+    workspace.requests.push({ id: randomUUID(), name: word(80), area, item: items[i % 4], quantity: 999, priority: 'Normal', createdAt: now, verifiedAt: now,
+      neededBy: new Date(Date.now() + 3 * 3600_000).toISOString(), mapPoint: [28.68, 77.22], archivedAt: now, archiveReason: word(160), importId: randomUUID() });
+  }
+  workspace.imports = Array.from({ length: 20 }, () => ({ id: randomUUID(), kind: 'stock', fileName: word(80), at: now, role: 'coordinator', rows: 200, added: 60,
+    invalid: 0, duplicates: 0, skipped: 0, fingerprint: 'f'.repeat(14), units: 59940 }));
+  workspace.catalog = { items: Array.from({ length: 8 }, () => ({ name: word(30), sized: true })), sizes: Array.from({ length: 12 }, () => word(20)) };
+  workspace.title = word(60);
   workspace.applied = Array.from({ length: 240 }, () => randomUUID());
   return { workspace, now };
 }
@@ -63,7 +74,7 @@ export function capacityReport() {
   for (const [label, text] of [['typical text', (n) => 'Winter shelter '.repeat(5).slice(0, Math.min(n, 24))], ['worst-case UTF-8', cjk]]) {
     const { workspace, now } = fullWorkspace({ text });
     const size = bytes(workspace);
-    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 incident reports of 8 events, 40 shelters, 40 volunteers, 20 members)`, jsonBytes: size,
+    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 incident reports of 8 events, 40 shelters, 40 volunteers, 60 archived entries of each kind, 20 import records, 20 members)`, jsonBytes: size,
       headroomBytes: STORAGE_GUARD - size, viewMs: time(() => workspaceView(workspace, 'test', now)),
       applyMs: time(() => { try { applyCommand(workspace, { id: randomUUID(), type: 'edit-stock', targetId: workspace.stock[0].id, quantity: 999, planVersion: workspace.version }, now); } catch { /* validation is also work */ } }) });
     // Ordinary text must fit the guard. The synthetic worst case (every field of every record at its maximum in 3-byte

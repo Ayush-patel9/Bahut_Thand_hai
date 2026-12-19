@@ -22,7 +22,9 @@ export function present(state, storage, member) {
   view.incidents=view.incidents.filter(i=>['coordinator','demo'].includes(member.role) ||
     (member.role==='shelter' && i.requestId===member.scope) ||
     (member.role==='volunteer' && (i.reportedBy.actor===member.actor || owners.get(i.pickupId)===member.actor)));
-  return {...view, member, directory: directoryView(state, view, member)};
+  if(!['coordinator','demo'].includes(member.role)) view.imports=[];
+  return {...view, member, directory: directoryView(state, view, member),
+    usage: { bytes: Buffer.byteLength(JSON.stringify(state)), limit: 350000 }};
 }
 
 export function authorize(state, member, cmd) {
@@ -33,7 +35,7 @@ export function authorize(state, member, cmd) {
   const allowed =
     (role === 'coordinator' && ['pledge','receive-pledge','cancel-pledge','invite','add-request','edit-request','add-stock','edit-stock',
       'return-items','revise-run','decline-plan','free-items','reopen','release','add-shelter','edit-shelter','set-shelter-active',
-      'add-volunteer','edit-volunteer','set-volunteer-active','reissue-invite','reassign',
+      'add-volunteer','edit-volunteer','set-volunteer-active','reissue-invite','reassign','import-records','archive-record','restore-record','set-catalog','rename-workspace',
       'correct-receipt','report-incident','update-incident','resolve-incident'].includes(cmd.type)) ||
     (role === 'shelter' && ((cmd.type === 'edit-request' && scope === cmd.targetId) ||
       (cmd.type === 'deliver' && scope === p?.requestId) ||

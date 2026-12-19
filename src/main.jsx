@@ -14,6 +14,8 @@ import '@fontsource-variable/manrope';
 import './styles.css';
 import { Activity, Dashboard, Registry } from './views.jsx';
 import { CorrectionDialog, Incidents, ReportDialog, ResolveDialog } from './Incidents.jsx';
+import { ImportDialog, ArchiveDialog, CatalogDialog } from './Records.jsx';
+import { rememberDrive, forgetDrive, knownDrives, canOpen } from './drives.mjs';
 import { Offer,ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
 
@@ -103,6 +105,7 @@ function useWorkspace() {
     setOffline(false);
     setSession({ id, workspace });
     localStorage.setItem('warmroute-workspace', id);
+    rememberDrive(id, workspace);
     window.history.replaceState(null, '', `#workspace=${encodeURIComponent(id)}`);
   }
 
@@ -191,7 +194,7 @@ function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
         <div className="sidebar-top"><Brand /><button className="icon-button mobile-close" type="button" aria-label="Close navigation" onClick={() => setMobile(false)}><X size={20} /></button></div>
         <button className="workspace-picker" type="button" disabled={!workspace} onClick={() => open({ kind: 'workspace' })}>
           <IconBox icon={Snowflake} size={17} />
-          <span><strong>Winter relief</strong><small>{workspace?.mode === 'empty' ? workspace.member.role : 'Demo workspace'}</small></span>
+          <span><strong>{workspace?.title ?? 'Winter relief'}</strong><small>{workspace?.mode === 'empty' ? workspace.member.role : 'Demo workspace'}</small></span>
           <ChevronDown size={15} aria-hidden="true" />
         </button>
         <nav aria-label="Main navigation">
@@ -469,6 +472,10 @@ function App() {
         perform={async (command) => { const result = await sendCommand(command); update(session.id, result.workspace); }} />}
       {session && modal?.kind === 'invite' && <InviteDialog id={session.id} modal={modal} onClose={close}
         perform={async (command) => { const result = await sendCommand(command); update(session.id, result.workspace); }} />}
+      {session && modal?.kind === 'import' && <ImportDialog workspace={workspace} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'archive' && <ArchiveDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'catalog' && <CatalogDialog workspace={workspace} onClose={close}
+        perform={async (command) => { const result = await sendCommand(command); update(session.id, result.workspace); }} />}
       {session && modal?.kind === 'reassign' && <ReassignDialog workspace={workspace} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog workspace={workspace} invite={async(inviteRole,scope)=>{
@@ -476,7 +483,11 @@ function App() {
         const result=await sendCommand({type:'invite',inviteRole,scope,key});
         update(session.id,result.workspace);
         return location.href+'&key='+key;
-      }} url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
+      }} url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError}
+        drives={knownDrives()} currentId={session.id} canOpen={canOpen}
+        onSwitch={(id) => { close(); window.history.replaceState(null, '', `#workspace=${encodeURIComponent(id)}`); localStorage.setItem('warmroute-workspace', id); go('overview'); load(); }}
+        onForget={(id) => { forgetDrive(id); open({ kind: 'workspace' }); }}
+        rename={async (title) => { const result = await sendCommand({ type: 'rename-workspace', title }); update(session.id, result.workspace); rememberDrive(session.id, result.workspace); }} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
       {workspace && modal?.kind==='retry' && <Dialog title="Update status uncertain" onClose={close} busy={busy}>
         <p>The connection failed. Check the saved workspace and retry this exact update.</p>

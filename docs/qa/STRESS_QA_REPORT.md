@@ -95,3 +95,7 @@ Alerts (`note:` items) and live positions (`loc:` items) are separate items, so 
 ### Addendum: directories (task 4)
 
 With 40 shelters and 40 volunteers added, the ordinary-text document at every cap is about 242 KB (guard 350 KB). The synthetic worst case (every field at its maximum in 3-byte characters) is about 445 KB. It cannot be stored: the API refuses any write that would take the document past 350,000 bytes, so the capacity script now only asserts the ordinary-text bound and reports the ceiling. The earlier incident-cap reduction (40 to 20) is still worthwhile because it keeps real drives further from the guard.
+
+### Addendum: bulk imports and archive (task 5)
+
+Imports raise the ceiling on records, so the capacity model now holds 60 active plus 60 archived entries of each kind, 20 import records, a full catalog, 40 shelters and 40 volunteers. With ordinary text that document is about 292 KB against the 350 KB guard. The worst synthetic case (every field at its maximum in 3-byte characters) is about 600 KB and can never be stored: an import that would cross the guard fails as a whole and leaves the workspace untouched, which `server/records.test.mjs` exercises with a document built near the limit.

@@ -247,9 +247,9 @@ export function Needs({ workspace, open, assign, inspect }) {
     <section className="panel breakdown">
       <h2>What the drive needs</h2>
       <p>Gaps use today’s available stock. Check pending returns before collecting more.</p>
-      {ITEMS.map((item) => {
+      {(workspace.catalog?.items ?? ITEMS).map((item) => {
         const { gap, ready, help, pending } = totals(workspace, item);
-        const batches = workspace.stock.filter((s) => s.item === item && s.quantity < 999);
+        const batches = workspace.stock.filter((s) => s.item === item && s.quantity < 999 && !s.archived);
         return (
           <div className="item-line" key={item}>
             <strong>{item}</strong>
@@ -286,7 +286,7 @@ export function SupplyDialog({ workspace, modal, onClose }) {
   const { item, kind } = modal;
   const [point, setPoint] = useState('');
   const [amount, setAmount] = useState('');
-  const batches = workspace.stock.filter((s) => s.item === item && s.quantity < 999);
+  const batches = workspace.stock.filter((s) => s.item === item && s.quantity < 999 && !s.archived);
   const batch = batches.find((s) => s.id === point) ?? batches[0];
   const after = batch && previewStock(workspace, batch.id, Number(amount));
   const text = draft(workspace, item, point);
@@ -300,7 +300,7 @@ export function SupplyDialog({ workspace, modal, onClose }) {
         Collection point (optional)
         <select value={point} onChange={(e) => setPoint(e.target.value)}>
           <option value="">Leave out</option>
-          {[...new Set(workspace.stock.map((s) => s.name))]
+          {[...new Set(workspace.stock.filter((s) => !s.archived).map((s) => s.name))]
             .filter((n) => !/(https?:|#workspace=)/i.test(n))
             .map((n) => (
               <option key={n}>{n}</option>

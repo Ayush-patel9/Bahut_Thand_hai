@@ -7,6 +7,8 @@ import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 import { changeNotifications, notify, readNotifications } from './notifications.mjs';
 
 export const MAX_BODY = 12_000;
+// Only a bulk import may be larger: up to 200 spreadsheet rows.
+export const MAX_IMPORT_BODY = 96_000;
 // Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
 const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -20,8 +22,8 @@ export function json(statusCode, data) {
   };
 }
 
-function parseBody(body) {
-  if (Buffer.byteLength(body) > MAX_BODY) throw new DomainError('This request is too large.', 413);
+function parseBody(body, limit = MAX_BODY) {
+  if (Buffer.byteLength(body) > limit) throw new DomainError('This request is too large.', 413);
   let value;
   try {
     value = JSON.parse(body);
@@ -74,7 +76,13 @@ export async function api({ method, path, body = '', authorization, origin, expe
     }
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
-    const command = read ? null : parseBody(body);
+    const large = !read && Buffer.byteLength(body) > MAX_BODY;
+    let command = null;
+    if (!read) {
+      try { command = parseBody(body, MAX_IMPORT_BODY); }
+      catch (error) { throw large ? new DomainError('This request is too large.', 413) : error; }
+      if (large && command.type !== 'import-records') throw new DomainError('This request is too large.', 413);
+    }
     if (command && (typeof command.id !== 'string' || !UUID.test(command.id))) throw new DomainError('A valid action ID is required.');
     const ids = [randomUUID(),randomUUID()];
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {

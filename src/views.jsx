@@ -2,15 +2,15 @@ import {DriverCode} from './Verify.jsx';
 import {Gap} from './Gap.jsx';
 import { ReceiptHistory } from './Incidents.jsx';
 import { Load, Needs } from './drive.jsx';
+import { ImportHistory, exportRecords } from './Records.jsx';
 import { useState } from 'react';
 import {
-  ArrowDownToLine, ArrowRight, Building2, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
+  Archive, ArchiveRestore, ArrowDownToLine, ArrowRight, Building2, FileUp, Tags, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
   HeartHandshake, History, MapPin, Package, Pencil, Plus, RefreshCw, Search, Snowflake,
   Sparkles, Truck,
 } from 'lucide-react';
 import { Button, Empty, IconBox, ItemIcon, Pill, Priority, ScheduleTime, Select, statusColors, statusNames, TextButton, Timestamp } from './ui.jsx';
 
-const itemTypes = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const displayNumber = (value) => new Intl.NumberFormat('en-IN').format(value);
 const pickupStatus = (entry) => entry.missed ? 'missed' : entry.status;
 const pickupNeedsAttention = (entry) => Boolean(entry.surplus || entry.proposal) || entry.missed || entry.status === 'open' || entry.unaccounted > 0;
@@ -28,7 +28,7 @@ export function Dashboard({ workspace, go, open }) {
   const openIncidents = (workspace.incidents ?? []).filter((entry) => entry.status !== 'resolved');
   const delivered = requests.reduce((total, entry) => total + entry.delivered, 0);
   const unclaimed = openRequests.reduce((total, entry) => total + entry.remaining, 0);
-  const points = new Set(stock.map((entry) => JSON.stringify([entry.name, entry.area]))).size;
+  const points = new Set(stock.filter((entry) => !entry.archived).map((entry) => JSON.stringify([entry.name, entry.area]))).size;
   const isDemo = workspace.mode === 'demo';
 
   const jumpToMatches = () => {
@@ -127,7 +127,7 @@ function Matches({ workspace, open,filter,setFilter }) {
       <div className="section-head">
         <div><h2 id="matches-title"><Sparkles size={19} aria-hidden="true" /> Delivery plan</h2><p>Higher priorities first, then the next deadline.</p></div>
         <Select aria-label="Filter matches by item" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          {['All items', ...itemTypes].map((item) => <option key={item}>{item}</option>)}
+          {['All items', ...workspace.catalog.items].map((item) => <option key={item}>{item}</option>)}
         </Select>
       </div>
       {rows.length > 0 ? (
@@ -205,9 +205,24 @@ const registry = {
   pickups: { title: 'Pickups', description: 'Follow reserved bundles from collection through delivery.', empty: 'No pickups yet' },
 };
 
+const SORTS = {
+  stock: [['recent', 'Newest first'], ['name', 'Name'], ['area', 'Locality'], ['item', 'Item'], ['quantity', 'Most received'], ['available', 'Most available']],
+  requests: [['recent', 'Priority and deadline'], ['name', 'Name'], ['area', 'Locality'], ['item', 'Item'], ['quantity', 'Most requested'], ['remaining', 'Most still to assign']],
+};
+const compareBy = {
+  name: (a, b) => a.name.localeCompare(b.name), area: (a, b) => a.area.localeCompare(b.area) || a.name.localeCompare(b.name),
+  item: (a, b) => a.item.localeCompare(b.item) || a.name.localeCompare(b.name),
+  quantity: (a, b) => b.quantity - a.quantity, available: (a, b) => b.available - a.available, remaining: (a, b) => b.remaining - a.remaining,
+};
+
 export function Registry({ focus,workspace, type, open, go, busy, perform, exportPickups }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All statuses');
+  const [sort, setSort] = useState('recent');
+  const [itemFilter, setItemFilter] = useState('All items');
+  const [priorityFilter, setPriorityFilter] = useState('All priorities');
+  const [status, setStatus] = useState('active');
+  const records = type !== 'pickups';
   const info = registry[type];
   const member=workspace.member;
   const manage=['coordinator','demo'].includes(member.role);
@@ -216,12 +231,20 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
   const entries = workspace[type].filter((entry) => {
     if(focus && (stockById.get(entry.stockId)?.item!==focus.item ||
       (focus.task==='help'?!(entry.missed || entry.status==='open'):!entry.unaccounted)))return false;
+    if (records) {
+      if (status === 'active' && entry.archived) return false;
+      if (status === 'archived' && !entry.archived) return false;
+      if (itemFilter !== 'All items' && entry.item !== itemFilter) return false;
+      if (type === 'requests' && priorityFilter !== 'All priorities' && entry.priority !== priorityFilter) return false;
+    }
     const values = type === 'pickups'
       ? [entry.volunteer, stockById.get(entry.stockId).name, requestsById.get(entry.requestId).name, requestsById.get(entry.requestId).item]
-      : [entry.name, entry.area, entry.item];
+      : [entry.name, entry.area, entry.item, entry.size ?? ''];
     const matchesSearch = values.some((value) => value.toLowerCase().includes(search.trim().toLowerCase()));
     return matchesSearch && (type !== 'pickups' || filter === 'All statuses' || pickupStatus(entry) === filter);
   });
+  if (records && sort !== 'recent') entries.sort(compareBy[sort]);
+  const narrowed = Boolean(search || filter !== 'All statuses' || (records && (itemFilter !== 'All items' || priorityFilter !== 'All priorities' || status !== 'active')));
   if (type === 'pickups') {
     const urgentGroups=new Set(entries.filter(p=>p.revision && pickupNeedsAttention(p)).map(p=>p.revision.changeId));
     const attention=p=>pickupNeedsAttention(p)||urgentGroups.has(p.revision?.changeId);
@@ -233,7 +256,12 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
       <div className="view-heading">
         <div><h1>{info.title}</h1><p>{info.description}</p></div>
         {info.action
-          ? manage && <Button variant="primary" icon={Plus} onClick={() => open({ kind: info.modal })}>{info.action}</Button>
+          ? manage && <div className="record-actions">
+            <Button icon={FileUp} onClick={() => open({ kind: 'import', which: type })}>Import</Button>
+            <Button icon={ArrowDownToLine} onClick={() => exportRecords(type, workspace)} disabled={!workspace[type].length}>Export CSV</Button>
+            <Button icon={Tags} onClick={() => open({ kind: 'catalog' })}>Categories and sizes</Button>
+            <Button variant="primary" icon={Plus} onClick={() => open({ kind: info.modal })}>{info.action}</Button>
+          </div>
           : <Button icon={ArrowDownToLine} onClick={exportPickups} disabled={!workspace.pickups.length}>Export CSV</Button>}
       </div>
       {focus?.task==='returns' && workspace.stock.filter(s=>s.item===focus.item).map(s=>{
@@ -243,6 +271,20 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
       <section className="panel records-panel"  aria-label={info.title}>
         <div className="records-toolbar">
           <label className="search"><Search size={17} aria-hidden="true" /><input aria-label={`Search ${info.title.toLowerCase()}`} type="search" placeholder="Search by name or item…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          {records && <>
+            <Select aria-label="Filter by item" value={itemFilter} onChange={(event) => setItemFilter(event.target.value)}>
+              {['All items', ...workspace.catalog.items].map((name) => <option key={name}>{name}</option>)}
+            </Select>
+            {type === 'requests' && <Select aria-label="Filter by priority" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}>
+              {['All priorities', 'Urgent', 'High', 'Normal'].map((name) => <option key={name}>{name}</option>)}
+            </Select>}
+            <Select aria-label="Show" value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="active">Active</option><option value="archived">Archived</option><option value="all">Active and archived</option>
+            </Select>
+            <Select aria-label="Sort by" value={sort} onChange={(event) => setSort(event.target.value)}>
+              {SORTS[type].map(([value, label]) => <option key={value} value={value}>Sort: {label}</option>)}
+            </Select>
+          </>}
           {type === 'pickups' && <Select aria-label="Filter pickups by status" value={filter} onChange={(event) => setFilter(event.target.value)}>
             <option>All statuses</option>
             {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{value === 'delivered' ? 'Delivery recorded' : label}</option>)}
@@ -255,28 +297,32 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
               ? <PickupRow member={member} group={entry.revision && !entries.slice(0,index).some(p=>p.revision?.changeId===entry.revision.changeId) &&
                 <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===entry.revision.changeId)}/>} key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
                 busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
-              : <RecordRow editable={manage || member.scope===entry.id} key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })} />)}
+              : <RecordRow editable={manage || member.scope===entry.id} manage={manage} key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })}
+                  onArchive={() => open({ kind: 'archive', entry, recordKind: type === 'stock' ? 'stock' : 'request', restoring: entry.archived })} />)}
           </ul>
-        ) : <Empty title={focus?'No matching pickups':search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
-          description={focus?'Return to Overview to see current needs.':search || filter !== 'All statuses' ? 'Try another search or filter.' : type === 'pickups' ? 'Claim a match to schedule your first pickup.' : info.description}
+        ) : <Empty title={focus?'No matching pickups':narrowed ? 'No matching entries' : info.empty}
+          description={focus?'Return to Overview to see current needs.':narrowed ? 'Try another search or filter.' : type === 'pickups' ? 'Claim a match to schedule your first pickup.' : info.description}
           action={type === 'pickups' && !workspace.pickups.length ? <Button onClick={() => go('overview')} trailing={ArrowRight}>See matches</Button> : null} />}
       </section>
+      {records && manage && <ImportHistory workspace={workspace} kind={type} />}
     </>
   );
 }
 
-function RecordRow({ editable,entry, type, onEdit }) {
+function RecordRow({ editable, manage, entry, type, onEdit, onArchive }) {
   return (
-    <li className="record-row">
+    <li className={`record-row ${entry.archived ? 'record-archived' : ''}`}>
       <ItemIcon item={entry.item} />
       <div className="record-main"><strong>{entry.name}</strong><span><MapPin size={13} /> {entry.area} <span className="inline-dot">·</span> {entry.item} {entry.size}</span></div>
-      {type === 'requests' && <Priority priority={entry.priority} />}
+      {entry.archived && <Pill tone="neutral">Archived</Pill>}
+      {type === 'requests' && !entry.archived && <Priority priority={entry.priority} />}
       <div className="record-quantity">
         <strong>{type === 'stock' ? entry.available : entry.remaining} {type === 'stock' ? 'available' : 'to assign'}</strong>
         <span>{type === 'stock' ? `${entry.quantity} received` : `${entry.delivered} delivered · ${entry.reserved} reserved · ${entry.quantity} requested`}</span>
         {type === 'requests' && <RequestNotes entry={entry} />}
       </div>
-      {editable && <Button icon={Pencil} aria-label={`Edit ${entry.item.toLowerCase()} for ${entry.name}`} onClick={onEdit}>Edit</Button>}
+      {editable && !entry.archived && <Button icon={Pencil} aria-label={`Edit ${entry.item.toLowerCase()} for ${entry.name}`} onClick={onEdit}>Edit</Button>}
+      {manage && <Button icon={entry.archived ? ArchiveRestore : Archive} aria-label={`${entry.archived ? 'Restore' : 'Archive'} ${entry.name} ${entry.item.toLowerCase()}`} onClick={onArchive}>{entry.archived ? 'Restore' : 'Archive'}</Button>}
     </li>
   );
 }

@@ -515,3 +515,22 @@ This section records the design for the directories (handoff task 4).
 | Verified | server tests (permissions, privacy, caps, reassignment rules and race, deactivation with a live load, invite rotation, ledger-based stats, notifications) and a Chrome check of the whole flow |
 
 Known limits: shelters are matched to old requests by name and locality, there is no merge or delete (deactivate instead), on-time uses the request deadline only, and a deactivated volunteer's pickup keeps expiring on its own lease if nobody reassigns it.
+
+## Bulk imports and record management
+
+This section records the design for bulk imports and record management (handoff task 5).
+
+| Concern | Decision |
+| --- | --- |
+| Commands | `import-records`, `archive-record`, `restore-record`, `set-catalog`, `rename-workspace` (`server/records.mjs`), coordinator or demo only |
+| One rule set | `importPlan` validates rows for both the browser preview and the server, so the preview cannot disagree with the result |
+| Atomic | the command runs on a clone and is committed with the existing conditional write. Any error discards the clone, so balances never change on failure |
+| Idempotent | a repeated action ID is ignored. A content fingerprint of the file refuses the same data twice |
+| Limits | 200 rows and 96 KB for an import body (12 KB otherwise), 60 active and 120 total entries per kind, 20 import records, 350,000 byte document guard |
+| Archive | `archivedAt` on the record. The read model shows archived entries as offering and needing nothing, so planning, claiming and totals ignore them while old pickups and receipts still resolve |
+| Protection | archive refused for live pickups, unaccounted items, open incidents and pending pledges. Edits, claims, pledges and reroutes to archived entries are refused |
+| Catalog | `workspace.catalog` holds up to 8 added categories and 12 sizes. Built-ins are fixed. In-use entries cannot be removed |
+| Switching drives | browser-side list of opened drives. Keys stay in `sessionStorage`. Every request is still authorised by the server |
+| Verified | 15 server tests (valid, malformed, duplicate, repeated, oversized, over-capacity, near-storage-limit, permissions, archive rules, catalog, parsers) and a Chrome check that uploads a CSV and a real Excel file |
+
+Known limits: `.xls` (old Excel) is not read, the 60-active/120-total ceilings follow from the single stored document, an import cannot be undone as a batch (archive the entries instead), and a drive's switch list lives in one browser.

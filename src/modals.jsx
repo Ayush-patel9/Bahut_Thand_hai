@@ -1,15 +1,17 @@
 import {ScanCode,Passkey} from './Verify.jsx';
 import { SIZES,travelMinutes } from '../server/domain.mjs';
 import {nextTask} from './tasks.mjs';
+import { driveLabel } from './drives.mjs';
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clipboard, FlaskConical, PackagePlus, ShieldCheck, XCircle } from 'lucide-react';
 import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, ScheduleTime, Select } from './ui.jsx';
 
-const items = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
+const builtInItems = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const priorities = ['Normal', 'High', 'Urgent'];
 
 export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error }) {
   const { entry, kind } = modal;
+  const items = workspace.catalog?.items ?? builtInItems;
   const [total,setTotal]=useState(entry?.quantity??'');
   const isStock = kind === 'stock';
   const [item,setItem]=useState(entry?.item || 'Blankets');
@@ -72,7 +74,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </Select></label>}
         </div>
-        {!entry && item==='Jackets' && <label>Required size<Select name="size" required defaultValue=""><option value="" disabled>Select size</option>{SIZES.map(size=><option key={size}>{size}</option>)}</Select></label>}
+        {!entry && (workspace.catalog?.sized ?? ['Jackets']).includes(item) && <label>Required size<Select name="size" required defaultValue=""><option value="" disabled>Select size</option>{(workspace.catalog?.sizes ?? SIZES).map(size=><option key={size}>{size}</option>)}</Select></label>}
         {isStock && <label className="confirm"><input type="checkbox" required/>I inspected this lot and counted only clean, usable items.</label>}
         {!isStock && <label>Needed by (optional)
           <input name="neededBy" onChange={()=>setScheduleChanged(true)} type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
@@ -229,20 +231,36 @@ export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, 
   );
 }
 
-export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, error }) {
+export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, error, drives=[], currentId, canOpen=()=>true, onSwitch, onForget, rename }) {
   const [copied, setCopied] = useState(false);
+  const [title,setTitle]=useState(workspace.title??'');
   const [link,setLink]=useState('');
   const [scope,setScope]=useState('volunteer');
   const [problem,setProblem]=useState('');
   const demo=workspace.member.role==='demo';
   return (
     <Dialog title="Workspace access" description={demo && workspace.allowBlank===false?'This server creates shared demos only. Use fictional data.':demo?'Demo links allow everyone to edit. Create a blank workspace for private roles.':'Private drive. Keep your own link private. Each invite grants access to this drive.'} onClose={onClose} busy={busy}>
+      {workspace.member.role==='coordinator' && rename && <form className="drive-rename" onSubmit={async(event)=>{event.preventDefault();try{await rename(title);setProblem('Drive renamed.')}catch(e){setProblem(e.message)}}}>
+        <label>Drive name<input aria-label="Drive name" value={title} maxLength={60} required onChange={e=>setTitle(e.target.value)} placeholder="e.g. North Delhi winter drive"/></label>
+        <Button type="submit" disabled={busy||title.trim()===(workspace.title??'')}>Save name</Button>
+      </form>}
+      {drives.length>1 && <section className="drive-switcher" aria-label="Your drives">
+        <h3>Your drives</h3>
+        <ul>{drives.map(drive=><li key={drive.id}>
+          <span><b>{driveLabel(drive)}</b> <small>{drive.mode==='demo'?'Demo':drive.role}{drive.id===currentId?' · open now':''}</small></span>
+          {drive.id!==currentId && <>
+            <Button disabled={busy||!canOpen(drive)} aria-label={`Switch to ${driveLabel(drive)}`} onClick={()=>onSwitch(drive.id)}>{canOpen(drive)?'Switch':'Needs its link'}</Button>
+            <Button variant="quiet" aria-label={`Forget ${driveLabel(drive)}`} onClick={()=>onForget(drive.id)}>Forget</Button>
+          </>}
+        </li>)}</ul>
+        <small>Switching never skips access checks: the server verifies your key for the drive you open.</small>
+      </section>}
       {!demo && !workspace.member.passkey && <Passkey register id={url.split('workspace=')[1]}/>}
       {workspace.member.passkey && <p>Passkey enabled. Use this workspace URL to sign in again.</p>}
       {workspace.member.role==='coordinator' && <>
         <label>Invite a team member<Select value={scope} onChange={e=>{setLink('');setScope(e.target.value)}}>
           <option value="volunteer">Volunteer</option>
-          {workspace.requests.map(r=><option key={r.id} value={r.id}>Shelter · {r.name} · {r.item} {r.size}</option>)}
+          {workspace.requests.filter(r=>!r.archived).map(r=><option key={r.id} value={r.id}>Shelter · {r.name} · {r.item} {r.size}</option>)}
         </Select></label>
         <Button onClick={async()=>{try{setLink(await invite(scope==='volunteer'?'volunteer':'shelter',scope));setProblem('')}catch(e){setProblem(e.message)}}}>Create private invitation</Button>
         <ErrorMessage message={problem}/>

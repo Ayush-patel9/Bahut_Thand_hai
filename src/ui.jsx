@@ -11,7 +11,7 @@ export function IconBox({ icon: Icon, tone = 'purple', size = 19, className = ''
 }
 
 export function ItemIcon({ item }) {
-  return <IconBox icon={itemIcons[item] || Package} tone={itemColors[item]} />;
+  return <IconBox icon={itemIcons[item] || Package} tone={itemColors[item] || 'blue'} />;
 }
 
 export function Pill({ children, tone = 'neutral', dot = false }) {

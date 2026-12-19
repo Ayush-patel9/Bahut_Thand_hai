@@ -4,7 +4,9 @@ import {CopyText} from './drive.jsx';
 
 export function Gap({workspace,go}) {
   const [site,setSite]=useState('');
-  const {requests,stock,pickups}=workspace;
+  const {pickups}=workspace;
+  const requests=workspace.requests.filter(r=>!r.archived);
+  const stock=workspace.stock.filter(s=>!s.archived);
   if (!requests.length) return null;
   const points=stock.filter(s=>s.inspected===true);
   const point=points.find(s=>s.id===site);

@@ -417,3 +417,30 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .tab { border:1px solid #eae3f2; border-radius:999px; background:#fff; padding:8px 14px; font-weight:750; font-size:13px; }
 .tab-active { background:#eee7fa; color:#5a389a; border-color:#c9b6ea; }
 .profile-form { display:grid; gap:10px; }
+.record-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.record-archived { opacity:.72; background:#f7f5f9; }
+.records-toolbar { flex-wrap:wrap; }
+.import-templates { display:grid; gap:8px; margin:12px 0; }
+.import-columns { margin:8px 0 12px; font-size:13px; }
+.import-columns ul { columns:2; padding-left:18px; margin:8px 0; }
+.import-file { margin:4px 0 8px; }
+.import-summary { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0; font-size:13px; }
+.import-table { max-height:300px; overflow:auto; border:1px solid #eae3f2; border-radius:10px; margin:8px 0; }
+.import-table table { border-collapse:collapse; width:100%; font-size:13px; }
+.import-table th, .import-table td { text-align:left; padding:7px 10px; border-bottom:1px solid #f0ebf6; vertical-align:top; }
+.import-table thead th { position:sticky; top:0; background:#faf8fd; z-index:1; }
+.import-error td { background:#fff6f6; }
+.import-duplicate td { background:#fffaf1; }
+.form-error { color:#a4262c; font-weight:650; margin:6px 0; }
+.catalog-list { list-style:none; padding:0; margin:0 0 10px; display:grid; gap:6px; }
+.catalog-list li { display:flex; justify-content:space-between; gap:8px; align-items:center; }
+.catalog-chips { list-style:none; display:flex; flex-wrap:wrap; gap:6px; padding:0; margin:0 0 10px; }
+.catalog-chips li { border:1px solid #e1d8ee; border-radius:999px; padding:4px 10px; font-size:13px; display:flex; gap:6px; align-items:center; }
+.catalog-chips button { border:0; background:none; cursor:pointer; font-size:16px; line-height:1; }
+.catalog-form { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:10px; }
+.import-history { margin:12px 0; font-size:13px; }
+.import-history ul { margin:8px 0; padding-left:18px; }
+.drive-switcher ul { list-style:none; padding:0; margin:6px 0; display:grid; gap:6px; }
+.drive-switcher li { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.drive-rename { display:flex; gap:10px; align-items:flex-end; margin-bottom:12px; flex-wrap:wrap; }
+@media (max-width:560px) { .import-columns ul { columns:1; } .record-actions { width:100%; } }

@@ -16,7 +16,7 @@
     "vapid": "node scripts/vapid-keys.mjs",
     "package:aws": "npm run build && node scripts/package-aws.mjs",
     "db:init": "node scripts/create-table.mjs",
-    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs && node scripts/tracking-checks.mjs && node scripts/notification-checks.mjs && node scripts/directory-checks.mjs"
+    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs && node scripts/tracking-checks.mjs && node scripts/notification-checks.mjs && node scripts/directory-checks.mjs && node scripts/import-checks.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.0.0",
@@ -31,7 +31,9 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "web-push": "^3.6.7"
+    "read-excel-file": "^9.3.29",
+    "web-push": "^3.6.7",
+    "write-excel-file": "^4.1.20"
   },
   "devDependencies": {
     "@extenddb/dev": "^1.2.0",

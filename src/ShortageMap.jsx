@@ -60,7 +60,7 @@ function Geography({sites,active,choose,l,streets}) {
   </div>;
 }
 
-export default function ShortageMap({requests,demo,lang,t,item,setItem}){
+export default function ShortageMap({requests,demo,lang,t,item,setItem,items=ITEMS}){
   const l=labels[lang]||labels.en;
   const [priority,filter]=useState(''),[active,choose]=useState(''),[streets,show]=useState(demo);
   const {sites,mapped,stale,missing,unmapped}=useMemo(()=>groupShortages(requests,item,priority),[requests,item,priority]);
@@ -76,7 +76,7 @@ export default function ShortageMap({requests,demo,lang,t,item,setItem}){
   </div>;
   return <section className="panel shortages">
     <div className="field-row"><h2>{l[0]}</h2>
-      <Select aria-label="Item category" value={item} onChange={e=>{choose('');setItem(e.target.value)}}>{ITEMS.map((name,i)=><option key={name} value={name}>{t[19+i]}</option>)}</Select>
+      <Select aria-label="Item category" value={item} onChange={e=>{choose('');setItem(e.target.value)}}>{items.map((name)=><option key={name} value={name}>{ITEMS.includes(name)?t[19+ITEMS.indexOf(name)]:name}</option>)}</Select>
       <Select aria-label={l[1]} value={priority} onChange={e=>{choose('');filter(e.target.value)}}>
         {['',...PRIORITIES].map((p,i)=><option key={p} value={p}>{l[i+1]}</option>)}
       </Select>

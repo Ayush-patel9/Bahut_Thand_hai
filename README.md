@@ -201,3 +201,23 @@ Coordinators of a private drive get a **People & shelters** page. Public demo dr
 - **Privacy.** A volunteer sees only their own profile, including their own phone number. A shelter sees only its own shelter record. Phone numbers appear only for coordinators and the volunteer. The directory contains no invitation or credential material.
 
 Limits: 40 shelters and 40 volunteers per drive. Records live in the workspace document, so they count toward its 350,000-byte guard (about 24 KB for a full directory).
+
+## Bulk imports and record management
+
+Coordinators (and anyone in a demo drive) get **Import**, **Export CSV** and **Categories and sizes** on the Collection points and Shelter requests pages.
+
+- **Templates and samples.** The import dialog offers a CSV or Excel template and a copy with sample rows for each kind. **Preview the sample data** runs the whole flow with no file. Columns are matched by name, so `Qty`, `Locality` or `Collection point` all work, and unknown columns are ignored and listed.
+- **Preview before anything is saved.** Every row is checked with the server's own rules (`previewImport` and the server share one function). The preview shows row numbers as they appear in the spreadsheet, each error in plain words, and duplicates. Nothing is written until you press **Import**.
+- **What is validated.** Name and locality length, no leading `= + - @` (spreadsheet formulas), item in the drive's categories (case-insensitive), size required exactly for sized categories, whole quantity 1 to 999, yes/no inspected (blank means not inspected, so it is not planned yet), priority, a future deadline, and latitude plus longitude together. `2026-12-21 18:00` is read as India time.
+- **Duplicates.** A row with the same name, locality, item, size and quantity (and deadline, for requests) as an earlier row or an existing record, archived ones included, is flagged and skipped unless you tick **Import duplicate rows anyway**.
+- **Errors.** By default one bad row rejects the whole file, with the first rows' errors in the message. Tick **Skip the rows with errors** to import the rest.
+- **Retries.** The browser sends one action ID per preview, so a retry after a lost response is applied once. The server also fingerprints each file's content: importing the same content again is refused unless you confirm it is a deliberate repeat.
+- **Limits, checked before writing.** At most 200 rows and 96 KB per import (other requests stay at 12 KB), 60 active and 120 total (active plus archived) entries of each kind, and the 350,000 byte workspace ceiling. Over any limit the import fails as a whole and the stored workspace is untouched.
+- **Transactions.** An import is one command: it is applied to a copy of the workspace and stored with one conditional write, or not at all. Two coordinators importing at once cannot both succeed with the same file.
+- **History and audit.** The newest 20 imports (file name, who, when, rows added and skipped, items) are listed under each page, and every import, archive, restore and catalog change appears in the activity feed.
+- **Archive and restore.** Archiving removes an entry from the delivery plan and the working lists but keeps every receipt. It is refused while the entry has a live pickup (claimed, open, collected or return-due), unaccounted items, an open incident or a pending pledge, so a pickup can never be stranded. Archived entries cannot be edited, claimed, pledged to, or used as a reroute target until restored. An archived entry still counts toward the 120 total.
+- **Categories and sizes.** Add up to 8 categories (optionally requiring a size) and 12 sizes of your own beside the built-in ones. They work in forms, imports, planning and filters. One that any entry uses, archived or not, cannot be removed.
+- **Search, sort and filter.** Both lists search by name, locality, item or size, filter by item, priority (requests) and active, archived or all, and sort by name, locality, item, quantity, availability or remaining need.
+- **Switching drives.** **Your drives** in the workspace dialog lists the drives this browser has opened. **Switch** reopens one without a link while this tab still holds its key; the server checks that key on every request, so switching never grants access. **Forget** removes the saved key. Coordinators can name a drive.
+
+Spreadsheets are read in the browser (`read-excel-file`, `write-excel-file`, loaded on demand); only plain row data reaches the server. Exported CSV files neutralise formula-like cells.

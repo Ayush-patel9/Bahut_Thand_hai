@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { api, json, MAX_BODY, requiresJson } from './api.mjs';
+import { api, json, MAX_BODY, MAX_IMPORT_BODY, requiresJson } from './api.mjs';
 import { makeStore } from './store.mjs';
 import { staticResponse } from './static.mjs';
 
@@ -14,11 +14,12 @@ const server = createServer(async (request, response) => {
     } else if (path.startsWith('/api/')) {
       const chunks = [];
       let length = 0;
+      const MAX = /\/actions$/.test(path) ? MAX_IMPORT_BODY : MAX_BODY;
       for await (const chunk of request) {
         length += chunk.length;
-        if (length <= MAX_BODY) chunks.push(chunk);
+        if (length <= MAX) chunks.push(chunk);
       }
-      result = length <= MAX_BODY
+      result = length <= MAX
         ? await api({ origin:request.headers.origin,
             expected: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.origin) ? request.headers.origin : null,
             authorization: request.headers.authorization, method: request.method, path, body: Buffer.concat(chunks).toString() }, store)
