@@ -19,7 +19,8 @@ export async function handler(event) {
     const body = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : event.body;
     return api({ origin:event.headers?.origin, expected:process.env.WARMROUTE_ORIGIN || 'https://'+event.requestContext.domainName, authorization: event.headers?.authorization, method, path, query: new URLSearchParams(event.rawQueryString ?? ''), body }, store);
   }
-  const response = await staticResponse(path, method);
+  const encoding = Object.entries(event.headers ?? {}).find(([key]) => key.toLowerCase() === 'accept-encoding')?.[1];
+  const response = await staticResponse(path, method, encoding);
   if (!Buffer.isBuffer(response.body)) return response;
   return { ...response, body: response.body.toString('base64'), isBase64Encoded: true };
 }

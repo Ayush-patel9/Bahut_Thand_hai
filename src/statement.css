@@ -162,3 +162,10 @@
 }
 @media (max-width: 380px) { :root { --tile-w: 24px; --tile-h: 17px; --gap: 4px; } }
 @media (prefers-reduced-motion: reduce) { .stamp[data-fresh], .tile { animation: none !important; transition: none !important; } }
+
+/* The language menu names each language in its own script. Drawn with the system font, so an English page never
+   downloads the Devanagari and Bengali fonts just to show two words. */
+.language-switcher select, .language-switcher option { font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', sans-serif; }
+/* Bengali also uses the Devanagari danda (।), ZWJ and ₹. Put the Bengali face first on Bengali pages, so one full
+   stop never pulls in the whole Devanagari font. */
+html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Anek Devanagari Variable', 'Noto Sans', system-ui, sans-serif; }

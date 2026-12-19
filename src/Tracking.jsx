@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import {Button} from './ui.jsx';
 import {formatNumber,getLanguage,msg,t,tm} from './i18n.mjs';
 import {ageLabel,destination,proposedStops,roadSeconds} from './routing.mjs';

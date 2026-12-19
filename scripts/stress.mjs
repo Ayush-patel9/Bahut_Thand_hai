@@ -514,7 +514,7 @@ async function accessMatrix(run) {
 
 async function contention(run) {
   // Unguarded writes (no plan-version gate) all race on the one stored version. The deployed API Gateway stage
-  // allows a burst of 20 requests (template.yaml), so up to 20-way concurrency must never reject a valid write.
+  // allows a burst of 100 requests (template.yaml); up to 20-way concurrency must never reject a valid write.
   const levels = {};
   for (const level of [...new Set([10, 20, P.contention])].sort((a, b) => a - b)) {
     const drive = await Drive.create(run);

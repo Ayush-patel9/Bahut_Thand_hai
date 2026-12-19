@@ -1,9 +1,11 @@
-import ShortageMap from './ShortageMap.jsx';
-import {useState,useEffect,useSyncExternalStore} from 'react';
+import {lazy,Suspense,useState,useEffect,useSyncExternalStore} from 'react';
 import {Button,Select} from './ui.jsx';
 import {bestRoute,summary} from './dispatch.mjs';
 import {ITEMS,travelMinutes} from '../server/domain.mjs';
-import {LiveTrips,ShareLocation} from './Tracking.jsx';
+// The map library loads only when a map is on screen, not with the first page.
+const ShortageMap=lazy(()=>import('./ShortageMap.jsx'));
+const LiveTrips=lazy(()=>import('./Tracking.jsx').then((module)=>({default:module.LiveTrips})));
+const ShareLocation=lazy(()=>import('./Tracking.jsx').then((module)=>({default:module.ShareLocation})));
 import {MyProfile} from './Directory.jsx';
 import {dateTime,formatNumber,msg,t,tm} from './i18n.mjs';
 
@@ -160,15 +162,17 @@ export function Dispatch({workspace:w,id,send,busy,go}){
         }else window.alert(t('Browser notifications unavailable or denied.'));
       }}>{t('Pickup alerts')} {alerts?'✓':'○'}</Button><Button onClick={()=>go('pickups')}>{t('Pickups')}</Button></div>
       {!trips.length && <p>{t('No active trips')}</p>}
-      <ShareLocation key={id} id={id} trips={trips}/>
+      <Suspense fallback={null}><ShareLocation key={id} id={id} trips={trips}/></Suspense>
       {trips.map(p=><div key={p.id} className="field-record"><b>{formatNumber(p.quantity)} {t(w.requests.find(r=>r.id===p.requestId).item)} → {p.status==='return_due'?w.stock.find(r=>r.id===p.stockId).name:w.requests.find(r=>r.id===p.requestId).name}</b>
         <p>{p.status==='claimed'?t('Pickup cutoff'):t('Estimated arrival')} · {dateTime(p.status==='claimed'?p.pickupBy:p.eta)}</p>
         {p.status==='claimed' && <Button disabled={busy} onClick={()=>send({type:'collect',targetId:p.id},msg('Collect'))}>{t('Collect')}</Button>}
         {p.proposal && <><p>{tm(p.proposal.preview)}</p>{[['accept-plan',msg('Accept route')],['decline-plan',msg('Decline change')]].map(([type,label])=><Button key={type} disabled={busy} onClick={()=>send({type,targetId:p.id,proposalId:p.proposal.id},label)}>{t(label)}</Button>)}</>}
       </div>)}</section>}
     {w.member.role==='volunteer' && <MyProfile workspace={w} send={send} busy={busy}/>}
-    {w.member.role==='coordinator' && <LiveTrips key={id} id={id} workspace={w}/>}
-    <ShortageMap requests={w.requests.filter(r=>!r.archived)} items={w.catalog.items} demo={w.mode==="demo"} item={item} setItem={setItem}/>
+    <Suspense fallback={null}>
+      {w.member.role==='coordinator' && <LiveTrips key={id} id={id} workspace={w}/>}
+      <ShortageMap requests={w.requests.filter(r=>!r.archived)} items={w.catalog.items} demo={w.mode==="demo"} item={item} setItem={setItem}/>
+    </Suspense>
     <div className="field-columns"><section className="panel"><h2>{t('Open need by area')}</h2>
       {s.regions.length===0 && <p>{t('No confirmed requests')}</p>}
       {s.regions.map(([area,n])=><div className="heat" key={area} style={{backgroundColor:'rgba(230,106,48,'+(0.04+0.42*n/Math.max(1,s.regions[0][1]))+')'}}><span>{area}</span><b>{formatNumber(n)}</b></div>)}

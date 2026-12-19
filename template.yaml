@@ -28,6 +28,8 @@ Conditions:
 Resources:
   WorkspaceTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
@@ -42,25 +44,53 @@ Resources:
         AttributeName: expiresAt
         Enabled: true
 
+  # The passbook: one line per saved change, written in the same transaction as the drive. Lines expire after 90 days.
+  LedgerTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: drive
+          AttributeType: S
+        - AttributeName: version
+          AttributeType: N
+      KeySchema:
+        - AttributeName: drive
+          KeyType: HASH
+        - AttributeName: version
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
   WarmRouteApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: $default
+      # 25 people tapping at once must reach the database, not a gateway refusal.
       DefaultRouteSettings:
-        ThrottlingBurstLimit: 20
-        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
 
   WarmRouteFunction:
     Type: AWS::Serverless::Function
     Properties:
       Runtime: nodejs22.x
+      Architectures:
+        - arm64
       Handler: server/lambda.handler
       CodeUri: .deploy/lambda/
-      Timeout: 30
-      MemorySize: 256
+      Timeout: 15
+      # More memory also means more CPU, so cold starts are shorter.
+      MemorySize: 1024
       Environment:
         Variables:
           WARMROUTE_TABLE: !Ref WorkspaceTable
+          WARMROUTE_LEDGER_TABLE: !Ref LedgerTable
           WARMROUTE_DEMO_ONLY: !Ref DemoOnly
           VAPID_PUBLIC_KEY: !Ref VapidPublicKey
           VAPID_PRIVATE_KEY: !Ref VapidPrivateKey
@@ -106,6 +136,12 @@ Resources:
                   - dynamodb:PutItem
                   - !If [PrivateDrivesEnabled, 'dynamodb:DeleteItem', !Ref 'AWS::NoValue']
                 Resource: !GetAtt WorkspaceTable.Arn
+              # A transaction is authorised item by item: PutItem on both tables covers the drive and its passbook line.
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                Resource: !GetAtt LedgerTable.Arn
               - Effect: Allow
                 Action:
                   - logs:CreateLogStream
@@ -113,6 +149,9 @@ Resources:
                 Resource: !GetAtt FunctionLogGroup.Arn
 
 Outputs:
+  LedgerTableName:
+    Description: The passbook table, for reading a drive's lines with aws dynamodb query
+    Value: !Ref LedgerTable
   AppUrl:
     Description: WarmRoute application URL
     Value: !Sub 'https://${WarmRouteApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/'

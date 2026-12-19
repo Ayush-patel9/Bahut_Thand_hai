@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { startLocalDatabase } from './local-database.mjs';
 import { createWorkspaceTable } from './create-table.mjs';
 
@@ -8,8 +9,10 @@ const database = await startLocalDatabase({ memory: true });
 try {
   Object.assign(process.env, database.environment, { WARMROUTE_DEMO_ONLY: 'true' });
   await createWorkspaceTable();
-  process.chdir(resolve('.aws-sam/build/WarmRouteFunction'));
-  const { handler } = await import('../.aws-sam/build/WarmRouteFunction/server/lambda.mjs');
+  // The SAM build by default; WARMROUTE_PACKAGE_DIR=.deploy/lambda checks the packaged folder where SAM is not installed.
+  const folder = resolve(process.env.WARMROUTE_PACKAGE_DIR || '.aws-sam/build/WarmRouteFunction');
+  process.chdir(folder);
+  const { handler } = await import(pathToFileURL(join(folder, 'server/lambda.mjs')).href);
   const call = (rawPath, body) =>
     handler({
       rawPath, headers: { 'content-type': 'application/json' },
@@ -22,6 +25,14 @@ try {
   const asset = page.match(/src="(\/assets\/[^"]+.js)"/)[1];
   assert.match((await call(asset)).headers['content-type'], /javascript/);
   assert.equal((await call('/icon192.png')).headers['content-type'], 'image/png');
+  // Text files go out compressed when the browser accepts it, and as they are when it does not.
+  const fetchAs = (rawPath, encoding) => handler({ rawPath, headers: { 'accept-encoding': encoding }, requestContext: { http: { method: 'GET' } } });
+  const packed = await fetchAs(asset, 'gzip, deflate, br, zstd');
+  assert.equal(packed.headers['content-encoding'], 'br');
+  assert.equal(packed.headers.vary, 'accept-encoding');
+  const plain = await fetchAs(asset, 'identity');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.ok(Buffer.from(packed.body, 'base64').length < Buffer.from(plain.body, 'base64').length / 2, 'Brotli at least halves the script');
   const nonJson = await handler({ rawPath: '/api/workspaces', requestContext: { http: { method: 'POST' } } });
   assert.equal(nonJson.statusCode, 415);
   assert.equal((await call('/api/workspaces', { mode: 'empty' })).statusCode, 403);

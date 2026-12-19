@@ -25,7 +25,7 @@ const server = createServer(async (request, response) => {
             authorization: request.headers.authorization, method: request.method, path, query, body: Buffer.concat(chunks).toString() }, store)
         : json(413, { error: 'This request is too large.' });
     } else {
-      result = await staticResponse(path, request.method);
+      result = await staticResponse(path, request.method, request.headers['accept-encoding']);
     }
     response.writeHead(result.statusCode, result.headers).end(result.body);
   } catch (error) {

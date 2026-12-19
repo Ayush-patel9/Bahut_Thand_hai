@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-19T23:21:22.600Z",
+  "target": "local (built app, ExtendDB in memory, DemoOnly=true)",
+  "region": "local",
+  "code": "b5eea94",
+  "checks": {
+    "storage": "ExtendDB · AWS OSS",
+    "drives": {
+      "ownCreated": true,
+      "blankPrivateRefused": true
+    },
+    "compression": {
+      "page": "br",
+      "script": "br",
+      "scriptCache": "public, max-age=31536000, immutable"
+    },
+    "taps": {
+      "sent": 25,
+      "logged": 20,
+      "accepted": 20,
+      "refused": 5,
+      "unsent": 0,
+      "allAnsweredMs": 124,
+      "tallyOk": true,
+      "counted": 20
+    },
+    "timing": {
+      "reads": {
+        "n": 50,
+        "p50": 1,
+        "p95": 1
+      },
+      "claims": {
+        "n": 20,
+        "p50": 2,
+        "p95": 2
+      }
+    },
+    "firstScreen": {
+      "en": {
+        "bytes": 236709
+      },
+      "hi": {
+        "bytes": 494375
+      },
+      "bn": {
+        "bytes": 392399
+      }
+    },
+    "story": {
+      "finished": true,
+      "tallyOk": true,
+      "lines": 11,
+      "reloadKeptVersion": true
+    },
+    "throttled": 0
+  }
+}
