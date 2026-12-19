@@ -31,18 +31,18 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           const neededBy = input.value === savedDeadline ? entry?.neededBy ?? null : readLocalTime(input);
           if (neededBy === undefined) return;
           values.neededBy = neededBy;
-          const lat=form.elements.latitude, lon=form.elements.longitude;
-          if (Boolean(lat.value)!==Boolean(lon.value)) {
-            const missing=lat.value?lon:lat;
-            missing.closest('details').open=true;
-            missing.setCustomValidity('Enter both coordinates or clear both.');
-            missing.reportValidity();
-            return;
-          }
-          values.mapPoint=lat.value ? [lat.valueAsNumber,lon.valueAsNumber] : null;
-          delete values.latitude;
-          delete values.longitude;
         }
+        const lat=form.elements.latitude, lon=form.elements.longitude;
+        if (Boolean(lat.value)!==Boolean(lon.value)) {
+          const missing=lat.value?lon:lat;
+          missing.closest('details').open=true;
+          missing.setCustomValidity('Enter both coordinates or clear both.');
+          missing.reportValidity();
+          return;
+        }
+        values.mapPoint=lat.value ? [lat.valueAsNumber,lon.valueAsNumber] : null;
+        delete values.latitude;
+        delete values.longitude;
         submit({ ...values, ...(isStock && {inspected:true}), ...(entry && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
@@ -66,9 +66,9 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           <input name="neededBy" onChange={()=>setScheduleChanged(true)} type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
           <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
         </label>}
-        {!isStock && <details className="map-entry">
+        {<details className="map-entry">
           <summary>Map location · optional{entry?.mapPoint?' · saved':''}</summary>
-          <p className="form-hint">Use a public area center, never a private address. Coordinates are rounded to two decimals and shared with drive members. Clear both to remove.</p>
+          <p className="form-hint">Use a public area center, never a private address{isStock?'. Dispatch uses it as the route start':''}. Coordinates are rounded to two decimals and shared with drive members. Clear both to remove.</p>
           <div className="form-grid">
             {['Latitude','Longitude'].map((label,i)=><label key={label}>{label}
               <input name={label.toLowerCase()} type="number" step="any" min={i?-180:-85} max={i?180:85}

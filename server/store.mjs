@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 
 export function dynamoClient() {
   const endpoint = process.env.DYNAMODB_ENDPOINT;
@@ -36,9 +36,14 @@ function dynamoStore(table) {
       if (result.Item?.expiresAt <= Math.floor(Date.now() / 1000)) return undefined;
       return result.Item?.workspace;
     },
+    async remove(id) {
+      await client.send(new DeleteCommand({ TableName: table, Key: { id } }));
+    },
     async put(id, workspace, expectedVersion) {
       const item = { id, version: workspace.version, workspace };
       if(id.startsWith('auth:'))item.expiresAt=Math.floor(Date.now()/1000)+300;
+      // Live positions are ephemeral. DynamoDB removes any that are not cleared explicitly.
+      if(id.startsWith('loc:'))item.expiresAt=Math.floor(Date.now()/1000)+900;
       const due=workspace.pickups?.filter(p=>p.status==='claimed' && p.expiresAt).map(p=>p.expiresAt).sort();
       if(due?.length)item.nextExpiry=due[0];
       if (workspace.mode === 'demo') item.expiresAt = Math.floor(Date.now() / 1000) + 14 * 86400;
@@ -78,6 +83,9 @@ function fileStore(directory) {
   return {
     mode: 'Local file',
     get,
+    remove(id) {
+      rmSync(pathFor(id), { force: true });
+    },
     put(id, workspace, expectedVersion) {
       // This adapter runs in a single local Node process. The DynamoDB adapter
       // performs the version check atomically across independent processes.

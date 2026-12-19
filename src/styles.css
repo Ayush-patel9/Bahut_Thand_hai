@@ -362,3 +362,6 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .need-list button[aria-expanded=true] {background:#523186;color:white}
 .need-detail {padding:8px 4px 14px;font-size:13px}
 @media(max-width:800px){.map-grid{grid-template-columns:minmax(0,1fr)}.need-map.leaflet-container{height:270px}}
+.share-location .confirm { display:flex; align-items:flex-start; gap:10px; line-height:1.55; padding:6px 0; }
+.stale-flag { color:#9a4a00; font-weight:700; }
+.live-trips .field-record > div, .live-trips .field-record > small { display:block; margin-top:4px; }

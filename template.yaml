@@ -88,6 +88,7 @@ Resources:
                   - !If [PrivateDrivesEnabled, 'dynamodb:Scan', !Ref 'AWS::NoValue']
                   - dynamodb:GetItem
                   - dynamodb:PutItem
+                  - !If [PrivateDrivesEnabled, 'dynamodb:DeleteItem', !Ref 'AWS::NoValue']
                 Resource: !GetAtt WorkspaceTable.Arn
               - Effect: Allow
                 Action:
