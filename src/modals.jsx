@@ -1,4 +1,5 @@
 import { SIZES,travelMinutes } from '../server/domain.mjs';
+import {nextTask} from './tasks.mjs';
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clipboard, FlaskConical, PackagePlus, ShieldCheck, XCircle } from 'lucide-react';
 import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, ScheduleTime, Select } from './ui.jsx';
@@ -14,6 +15,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
   const action = entry ? 'edit' : 'add';
   const subject = isStock ? 'stock' : 'request';
   const name = isStock ? 'Collection point' : 'Shelter';
+  const [scheduleChanged,setScheduleChanged]=useState(false);
   const savedDeadline = entry?.neededBy ? localDateTime(entry.neededBy) : '';
   return (
     <Dialog title={`${entry ? 'Edit' : 'Add'} ${subject}`}
@@ -42,14 +44,14 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
             <input name="quantity" type="number" min={entry ? (isStock ? entry.quantity-entry.available : 0) : 1} max={999}
               required value={total} onChange={e=>setTotal(e.target.value)} placeholder="e.g. 24" autoFocus={Boolean(entry)} />
           </label>
-          {!isStock && <label>Priority<Select name="priority" aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
+          {!isStock && <label>Priority<Select name="priority" onChange={()=>setScheduleChanged(true)} aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </Select></label>}
         </div>
         {!entry && item==='Jackets' && <label>Required size<Select name="size" required defaultValue=""><option value="" disabled>Select size</option>{SIZES.map(size=><option key={size}>{size}</option>)}</Select></label>}
         {isStock && <label className="confirm"><input type="checkbox" required/>I inspected this lot and counted only clean, usable items.</label>}
         {!isStock && <label>Needed by (optional)
-          <input name="neededBy" type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
+          <input name="neededBy" onChange={()=>setScheduleChanged(true)} type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
           <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
         </label>}
         {entry && !isStock && total!=='' && Number(total)<entry.quantity-entry.remaining && <div className="load">
@@ -94,7 +96,7 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
         if (!pickupBy) return;
         const details = { capacity:Number(form.elements.capacity.value), volunteer: form.elements.volunteer.value, pickupBy };
         const command = pickup
-          ? { type: 'claim-reopened', targetId: pickup.id, ...details }
+          ? { type: 'claim-reopened', targetId: pickup.id, planVersion, ...details }
           : { type: 'claim', stockId: match.stockId, requestId: match.requestId, planVersion, quantity: Number(form.elements.quantity.value), ...details };
         submit(command, pickup ? 'Replacement pickup confirmed.' : 'Pickup claimed.');
       }}>
@@ -144,7 +146,7 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
   );
 }
 
-export function RaceDialog({ modal, onClose, run, busy, results, onPickups, error }) {
+export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, onPickups, error }) {
   const outcomes = results || [];
   const winnerCount = outcomes.filter((entry) => entry.success).length;
   const blockedCount = outcomes.filter((entry) => entry.status === 409).length;
@@ -168,6 +170,7 @@ export function RaceDialog({ modal, onClose, run, busy, results, onPickups, erro
         <div><strong>{winnerCount === 1 && blockedCount === 1 ? 'One reservation, zero double bookings.' : 'Both requests finished.'}</strong>
           <p>{winnerCount === 1 && blockedCount === 1 ? 'Only the first volunteer was assigned the pickup.' : 'Check the updated pickup list before trying again.'}</p></div>
       </div>}
+      {blockedCount>0 && <Offer workspace={workspace} open={open} modal={modal}/>}
       <form onSubmit={(event) => {
         event.preventDefault();
         const pickupBy = readLocalTime(event.currentTarget.elements.pickupBy);
@@ -218,4 +221,15 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
       <ErrorMessage message={error} />
     </Dialog>
   );
+}
+
+export function Offer({workspace,open,modal}){
+ const task=nextTask(workspace,modal);
+ if(!task)return <p className="delta">No other pickup for this item right now.</p>;
+ return <div className="load">
+   <strong>Another pickup is available</strong>
+   <MatchSummary match={task.match}/>
+   <p className="delta">Choose a future pickup before any upcoming deadline.</p>
+   <Button onClick={()=>open(task)}>Review next pickup</Button>
+ </div>
 }

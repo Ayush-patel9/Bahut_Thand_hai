@@ -1,5 +1,5 @@
 import {Gap} from './Gap.jsx';
-import { Load } from './drive.jsx';
+import { Load, Needs } from './drive.jsx';
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, Building2, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
@@ -14,10 +14,12 @@ const pickupStatus = (entry) => entry.missed ? 'missed' : entry.status;
 const pickupNeedsAttention = (entry) => Boolean(entry.surplus || entry.proposal) || entry.missed || entry.status === 'open' || entry.unaccounted > 0;
 
 export function Dashboard({ workspace, go, open }) {
+  const [filter,setFilter]=useState("All items");
   const { stock, requests, pickups, activity } = workspace;
   const available = stock.reduce((total, entry) => total + entry.available, 0);
   const openRequests = requests.filter((entry) => entry.remaining > 0);
   const active = pickups.filter((entry) => entry.status === 'claimed' || entry.status === 'in_transit');
+  const inTransit=active.filter(p=>p.status==='in_transit').length;
   const missed = pickups.filter((entry) => entry.missed).length;
   const reopened = pickups.filter((entry) => entry.status === 'open').length;
   const unaccounted = pickups.reduce((total, entry) => total + entry.unaccounted, 0);
@@ -47,7 +49,7 @@ export function Dashboard({ workspace, go, open }) {
       <section className="stats" aria-label="Winter drive totals">
         <Stat title="Available items" value={available} detail={`Across ${points} collection ${points === 1 ? 'point' : 'points'}`} icon={Package} />
         <Stat title="Open requests" value={openRequests.length} detail={`${displayNumber(unclaimed)} items still to assign`} icon={ClipboardList} tone="peach" />
-        <Stat title="Active pickup legs" value={active.length} detail={`${active.filter((entry) => entry.status === 'in_transit').length} delivery legs in transit`} icon={Truck} tone="blue" />
+        <Stat title="Active pickup legs" value={active.length} detail={`${inTransit} delivery ${inTransit===1?'leg':'legs'} in transit`} icon={Truck} tone="blue" />
         <Stat title="Items delivered" value={delivered} detail={`Across ${new Set(requests.filter((entry) => entry.delivered).map((entry) => JSON.stringify([entry.name, entry.area]))).size} shelters`} icon={CircleCheck} tone="mint" />
       </section>
 
@@ -65,8 +67,9 @@ export function Dashboard({ workspace, go, open }) {
         <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
       </section>}
 
+      <Needs workspace={workspace} open={open} assign={item=>{setFilter(item);jumpToMatches()}} inspect={(item,task)=>go('pickups',{item,task})}/>
       <div className="overview-grid">
-        <Matches workspace={workspace} open={open} />
+        <Matches filter={filter} setFilter={setFilter} workspace={workspace} open={open} />
         <section className="panel requests-panel" aria-labelledby="needs-title">
           <div className="section-head">
             <div><h2 id="needs-title">Shelter needs</h2></div>
@@ -101,13 +104,13 @@ function Stat({ title, value, detail, icon, tone }) {
   );
 }
 
-function Matches({ workspace, open }) {
-  const [filter, setFilter] = useState('All items');
+function Matches({ workspace, open,filter,setFilter }) {
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = workspace.matches.map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
     .filter((match) => filter === 'All items' || match.request.item === filter);
-  const raceMatch = rows.find(row=>row.quantity===40) || rows[0];
+  const [raceId,setRaceId]=useState("");
+  const raceMatch=rows.find(r=>r.stockId+"-"+r.requestId===raceId)??rows.find(r=>r.quantity===40)??rows[0];
   const openMatch = (kind, match) => open({ kind, match, planVersion: workspace.version });
 
   return (
@@ -143,6 +146,9 @@ function Matches({ workspace, open }) {
       {workspace.mode === 'demo' && raceMatch && (
         <footer className="match-footer">
           <span><FlaskConical size={16} aria-hidden="true" /> Two volunteers, one bundle</span>
+          {rows.length>1 && <Select aria-label="Race for pickup" value={raceMatch.stockId+'-'+raceMatch.requestId} onChange={e=>setRaceId(e.target.value)}>
+            {rows.map(r=><option key={r.stockId+'-'+r.requestId} value={r.stockId+'-'+r.requestId}>{r.quantity} · {r.request.name} · {r.source.name}</option>)}
+          </Select>}
           <TextButton onClick={() => openMatch('race', raceMatch)}>Try two volunteers</TextButton>
         </footer>
       )}
@@ -164,6 +170,7 @@ function RequestNotes({ entry }) {
     {entry.neededBy && <Deadline request={entry} />}
     {entry.neededBy && (entry.delivered > 0 || entry.overdue) && <span>{entry.deliveredOnTime} of {entry.quantity} delivered by the deadline</span>}
     {entry.needsVolunteer > 0 && <span className="time-overdue">{entry.needsVolunteer} items need a pickup</span>}
+    {entry.planned>0 && <span>{entry.planned} ready to assign</span>}
     {shortfall > 0 && <span>{shortfall} still missing from the plan</span>}
   </>;
 }
@@ -189,7 +196,7 @@ const registry = {
   pickups: { title: 'Pickups', description: 'Follow reserved bundles from collection through delivery.', empty: 'No pickups yet' },
 };
 
-export function Registry({ workspace, type, open, go, busy, perform, exportPickups }) {
+export function Registry({ focus,workspace, type, open, go, busy, perform, exportPickups }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All statuses');
   const info = registry[type];
@@ -198,22 +205,33 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const entries = workspace[type].filter((entry) => {
+    if(focus && (stockById.get(entry.stockId)?.item!==focus.item ||
+      (focus.task==='help'?!(entry.missed || entry.status==='open'):!entry.unaccounted)))return false;
     const values = type === 'pickups'
       ? [entry.volunteer, stockById.get(entry.stockId).name, requestsById.get(entry.requestId).name, requestsById.get(entry.requestId).item]
       : [entry.name, entry.area, entry.item];
     const matchesSearch = values.some((value) => value.toLowerCase().includes(search.trim().toLowerCase()));
     return matchesSearch && (type !== 'pickups' || filter === 'All statuses' || pickupStatus(entry) === filter);
   });
-  if (type === 'pickups') entries.sort((a, b) => Number(pickupNeedsAttention(b)) - Number(pickupNeedsAttention(a)));
+  if (type === 'pickups') {
+    const urgentGroups=new Set(entries.filter(p=>p.revision && pickupNeedsAttention(p)).map(p=>p.revision.changeId));
+    const attention=p=>pickupNeedsAttention(p)||urgentGroups.has(p.revision?.changeId);
+    entries.sort((a,b)=>Number(attention(b))-Number(attention(a)));
+  }
   return (
     <>
+      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
       <div className="view-heading">
         <div><h1>{info.title}</h1><p>{info.description}</p></div>
         {info.action
           ? manage && <Button variant="primary" icon={Plus} onClick={() => open({ kind: info.modal })}>{info.action}</Button>
           : <Button icon={ArrowDownToLine} onClick={exportPickups} disabled={!workspace.pickups.length}>Export CSV</Button>}
       </div>
-      <section className="panel records-panel" aria-label={info.title}>
+      {focus?.task==='returns' && workspace.stock.filter(s=>s.item===focus.item).map(s=>{
+        const outstanding=workspace.pickups.filter(p=>p.stockId===s.id).reduce((sum,p)=>sum+p.unaccounted,0);
+        return outstanding>0 && <p className="delta" key={s.id}>{s.name} · {s.area} · {outstanding} awaiting return from batch {s.id.slice(0,8)}</p>
+      })}
+      <section className="panel records-panel"  aria-label={info.title}>
         <div className="records-toolbar">
           <label className="search"><Search size={17} aria-hidden="true" /><input aria-label={`Search ${info.title.toLowerCase()}`} type="search" placeholder="Search by name or item…" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
           {type === 'pickups' && <Select aria-label="Filter pickups by status" value={filter} onChange={(event) => setFilter(event.target.value)}>
@@ -230,8 +248,8 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
                 busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
               : <RecordRow editable={manage || member.scope===entry.id} key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })} />)}
           </ul>
-        ) : <Empty title={search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
-          description={search || filter !== 'All statuses' ? 'Try another search or filter.' : type === 'pickups' ? 'Claim a match to schedule your first pickup.' : info.description}
+        ) : <Empty title={focus?'No matching pickups':search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
+          description={focus?'Return to Overview to see current needs.':search || filter !== 'All statuses' ? 'Try another search or filter.' : type === 'pickups' ? 'Claim a match to schedule your first pickup.' : info.description}
           action={type === 'pickups' && !workspace.pickups.length ? <Button onClick={() => go('overview')} trailing={ArrowRight}>See matches</Button> : null} />}
       </section>
     </>
@@ -332,6 +350,7 @@ function ActivityRows({ entries }) {
 export function Activity({ workspace }) {
   return (
     <>
+      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
       <div className="view-heading"><div><h1>Activity</h1><p>Stock, request and pickup changes in this workspace.</p></div></div>
       <Gap workspace={workspace} go={go}/>
       <section className="panel activity-panel" aria-label="Activity log"><ActivityRows entries={workspace.activity} /></section>

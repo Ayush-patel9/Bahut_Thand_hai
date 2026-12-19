@@ -1,0 +1,417 @@
+# WarmRoute project handoff
+
+**Ready for a local recording · 19 December 2026 IST.** WarmRoute helps student drive coordinators handle two disruptions in one shared ledger. Two volunteers can compete for the same pickup, then the driver can redirect part of a collected load when the receiving shelter changes its request. In the rehearsed demo, the two browsers saw a single winning claim and the final recorded quantities were six sweaters at Seva and 18 at Asha.
+
+Run `npm ci` and `npm run dev` with cloud storage variables unset. Open [localhost](http://localhost:5173/) and choose **Share → New demo**. The 18-test suite passed with each local adapter. Production Chrome, real HTTP and local SAM package checks passed. Docker container invocation and live cloud verification remain outstanding. This is a simulated drive.
+
+## Snapshot
+
+| Field | Value |
+| --- | --- |
+| Product | WarmRoute, a shared winter donation coordination workspace |
+| GitHub repository | [Ayush-patel9/Bahut_Thand_hai](https://github.com/Ayush-patel9/Bahut_Thand_hai) |
+| Source baseline | `main` at `019b12cf56215b1c7dc97651c29550f3a3dff73f`, “Record actual deliveries and returned stock” |
+| App package | `warmroute` v0.1.0, private npm package, JavaScript ES modules, Node.js 22+ |
+| Intended users | Coordinators and volunteers running a small winter donation drive, especially student-led groups |
+| Hackathon context | Winter Hacks “Blanket Run” challenge |
+| Handoff scope | Release on main, implementation through 224e510, starting from 019b12c. Documentation followed verification. |
+
+WarmRoute helps a drive turn donated stock into recorded shelter deliveries. Coordinators log stock and shelter needs, then use the suggested delivery plan to reserve specific quantities for pickup. Volunteers are represented by a name or alias entered during the claim. The workspace can recover a missed pickup, account for a short or failed delivery, and put physically returned items back into available inventory.
+
+The core workflow is **log stock and demand → review the plan → claim a bundle → collect → record what actually arrived → record physical returns when applicable**. More than one browser can edit a workspace. The server commits stock and demand changes together and revalidates competing writes, so two volunteers cannot take over the same open pickup.
+
+The baseline has a working React frontend, HTTP API, local persistence, automated domain and API tests, and an AWS SAM deployment template. Local checks passed during this handoff. A live AWS deployment and hackathon submission are outside the evidence in the repository.
+
+## Problem and design context
+
+The README connects the idea to Goonj's collection-point and partner-reported-needs handoff. WarmRoute models the handoff with batches of stock, shelter requests, and pickup reservations. Demo sites, volunteers, and quantities are fictional. The README compares Blanket Run with the other five Winter Hacks ideas. Blanket Run was selected as a workflow that can run end to end on seeded or coordinator-entered data, with overlapping reservations as a concrete engineering challenge. The other ideas introduce dependencies such as private invitations, seating constraints, train data, air quality station coverage, or mixed-language transcription. [Winter Hacks brief](https://www.wemakedevs.org/aws/winter#ideas), [Goonj winter campaign FAQ linked by the README](https://goonj.org/wp-content/uploads/2023/11/ODZ-FAQ-2023-1.pdf)
+
+The project combines priority, delivery deadlines, and proportional coverage when supplies are scarce. It also treats an uncollected pickup and a short delivery as two different inventory situations. Before collection, a missed pickup's reservation can be handed to another volunteer or freed at the source. After collection, undelivered items stay unavailable until their physical return is recorded. The README cites work on humanitarian delivery priorities, equitable donation allocation, and volunteer backup planning as design context. [Aid delivery priorities](https://doi.org/10.1111/poms.12110), [Equitable donation allocation](https://doi.org/10.1016/j.ejor.2018.02.017), [Volunteer dispatch and backup planning](https://doi.org/10.1609/AAAI.V34I08.7051)
+
+## How to run and use it
+
+```sh
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173/`. Vite serves the frontend on loopback and proxies `/api` to the Node server at `127.0.0.1:8787`. The first visit with no saved workspace creates a demo. Use **Share → New blank workspace** to start from zero or **Share → New demo** for a fresh sample. New workspaces get new IDs. Existing workspaces can still be opened through their links.
+
+For a real drive, log a batch per collection point, locality, and item. Add each shelter's requested quantity, priority, and optional deadline. On **Overview → Delivery plan**, choose a suggestion, enter a volunteer and pickup cutoff, and confirm the quantity. Manage the handoff from **Pickups**. Use **Activity** to review recent changes and **Pickups → Export CSV** to download the pickup ledger.
+
+### Screens and user actions
+
+| Surface | What it does |
+| --- | --- |
+| Overview | Shows available items, requests with units left to assign, active pickups, and actual items delivered. Alerts link to pickups that are missed, open for takeover, or have items still to account for. The page also shows the first four shelter needs, each with delivered/reserved coverage, and the latest four activity events. |
+| Delivery plan | Lists suggested quantities by collection point and shelter, with priority, locality match, deadline, and shared-shortage indicators where applicable. Filter by item and claim all or part of a suggestion. The demo race defaults to the first filtered suggestion and lets the user choose another visible row. |
+| Collection points | Lists batch records. Search by name, locality, or item. Add a batch or edit its total quantity. A collection point can appear in multiple records. Dashboard point counts group by the exact name and locality pair. |
+| Shelter requests | Lists records ordered by priority and deadline. Search by name, locality, or item. Add a request or edit total quantity, priority, and deadline. See delivered, reserved, remaining to assign, remaining outside the plan, and on-time delivery quantities. |
+| Pickups | Search by volunteer, collection point, shelter, or item. Filter by display status. Missed, reopened, and unreconciled rows sort ahead of other rows. Actions depend on status and include release, collect, reopen, takeover, free reserved items, record delivery, and record return. |
+| Activity | Displays the latest retained stock, request, and pickup changes, newest first. Events store a message, action kind, and timestamp. |
+| Share and workspace picker | Copy the current workspace URL or create a new demo or blank workspace. The sidebar shows the active storage adapter. |
+| Demo race dialog | Sends two actual API requests concurrently, using separate IDs and two volunteer names. Can target a fresh suggestion or a reopened pickup. Displays accepted, blocked (HTTP 409), or request failed. The accepted request changes the demo workspace. |
+
+The supported items are **Blankets, Jackets, Sweaters, and Winter kits**. Request priorities are **Urgent, High, and Normal**. New stock and requests require a name, locality, item, and positive whole quantity. The edit dialog preserves the record's name, locality, and item. Use the main **New entry** menu or the relevant registry to add a record.
+
+### Workspace sharing, refresh, and CSV
+
+The workspace ID is read from `#workspace=<uuid>` in the URL, with `localStorage['warmroute-workspace']` as a fallback. The browser saves the chosen ID to both after loading or creating a workspace. Sharing works between browsers that can reach the same server and storage. Anyone with the ID can read and edit that workspace. A new demo is offered if the stored workspace cannot be loaded.
+
+After a successful write the UI uses the returned workspace view. Other browsers refresh every 15 seconds while visible, on window focus, on becoming visible, or using the refresh button. The client ignores responses for a different active workspace and lower-version responses. Equal-version snapshots are compared using the server's `checkedAt` timestamp because deadline and missed-pickup flags can change without a write. Business views are in client state and the workspace fragment identifies only the workspace.
+
+The browser generates `warmroute-pickups.csv` from the entire current pickup snapshot, regardless of registry filters. Its columns are Volunteer, Item, Quantity, Collection point, Shelter, Status, Updated at (UTC), Pick up by (UTC), Needed by (UTC), Received by shelter, Returned to collection point, and Still to account for. Six additional columns follow in order — Pickup ID, Change ID, Previous pickup ID, Original request ID, Leg and Display status. A return leg leaves Shelter, Needed by and Received by shelter blank. The original request ID preserves its history. An open pickup exports a blank volunteer field. The export uses stored status values, so a derived “Pickup missed” still exports as `claimed`, and a partial or zero delivery exports as `delivered` with its actual count. Rows are quoted with doubled embedded quotes, use CRLF and a UTF-8 BOM, and prefix formula-like cells to limit spreadsheet interpretation.
+
+## New workflows
+
+### 1. Change a collected load
+
+Choose **Pickups → Change delivery** on one original in-transit row. The shelter edit form also links eligible loads when the new total would fall below current commitments. Save priority or schedule changes separately. A coordinator verifies the revised quantity with the original shelter, confirms capacity with any alternate and verifies the trip and suitability with the driver. The confirmation checkbox records an operator assertion only.
+
+For a selected quantity Q with D already received and R reserved including this load, the minimum is D + R − Q. A valid total T is at least that minimum and strictly below D + R. Keep T minus the minimum. Send the smaller of the surplus and the chosen alternate's actual remaining room. Hold the balance for return. With 12 on board, four received and three other commitments, the minimum is seven. T = 10 with five places yields 3 kept, 5 sent and 4 due back. Six would contradict other commitments.
+
+The dialog shows eligible destinations in the existing request order. Exact item, positive uncommitted room and a distinct shelter are required. Matching trimmed, lowercased name and area pairs are excluded. Confirm ambiguous sites manually. Suggestions can move when actual commitments change. The review uses the same reducer on a detached view and flags changed suggestions. A read before confirmation checks the version and time-sensitive plan. The API validates the version and recomputes quantities on its current snapshot.
+
+| Sweater ledger | Seva requested / held / received | Asha requested / held / received | Available | Due back | Gap beyond plan |
+| --- | --- | --- | ---: | ---: | ---: |
+| Fresh suggestions 14 and 10 | 28 / 0 / 0 | 20 / 0 / 0 | 24 | 0 | 24 |
+| Both claimed, first 14 collected | 28 / 14 / 0 | 20 / 10 / 0 | 0 | 0 | 24 |
+| Confirm total 6 and send 8 to Asha | 6 / 6 / 0 | 20 / 18 / 0 | 0 | 0 | 2 |
+| Record receipts 6, 8 and 10 | 6 / 0 / 6 | 20 / 0 / 18 | 0 | 0 | 2 |
+| Separate limited-room run, Asha total 13 | 6 / 6 / 0 | 13 / 13 / 0 | 0 | 5 | 0 |
+| Same run after cumulative 2, 2, 5 | 6 / 6 / 0 | 13 / 13 / 0 | 5 | 0 | 0 |
+| Separate cancellation, total 0 with no alternate | 0 / 0 / 0 | 20 / 10 / 0 | 0 | 14 | 10 |
+
+The rows represent observed synthetic scenarios. In the first run an outside group covered 22, reducing the request only. Zero sweaters had been received at the split. With revised demand fixed at 26, an unchanged trip could have delivered 6 + 10 with eight due back. The three actual demo receipts total 24. The comparison assumes no second trip. The alternate's 10-unit claim stays with the second volunteer. In the limited-room browser run a subsequent zero receipt on the three-unit leg reopened its need.
+
+### 2. Explain the current shortage
+
+**What the drive needs** groups the plan by exact item. Open the gap to copy a checked-time collection message with an optional point name. The draft omits shelter details, volunteers and the workspace URL. A zero gap disables this action. Ready units open filtered suggestions. Help opens missed and open rows. Outstanding returns open matching pickups with totals by original stock batch. The four counts are separate. A short receipt can both reopen a shelter need and produce an outstanding return. Fresh Umeed has 12 received, eight reserved needing help and 15 assignable, with zero additional jackets needed under that plan.
+
+### 3. Preview a donation
+
+Choose **What if we collect more?** beside a positive gap. Pick a real batch and add a hypothetical integer from one through 999 minus its logged total. A full batch cannot take an increase. The browser's `previewStock` uses a detached stock array and the same pure `workspaceView` as the API, with the captured server check time and version. This design needs no preview endpoint. It compares request IDs, shows source allocations, receipts, reservations and changes to the gap. No write, action ID, TTL update or activity event occurs. A fresh demo with 12 additional sweaters would shift 14/10 to 21/15 and the gap from 24 to 12. Closing discards the change. Log any actual receipt through the usual stock entry.
+
+### 4. Give the other volunteer a choice
+
+On a claim or takeover conflict the client fetches the latest view and explains the server reason. It prefers a different open same-item pickup, then a distinct current suggestion in planner order. A future cutoff must fit before an upcoming deadline. An empty result says so. Reviewing opens the standard form. Confirmation sends a fresh action. Demo mode runs two actual submissions with separate IDs. A transport problem is reported separately. For an uncertain normal update the client looks for the action in current activity or pickup lineage. **Check and retry** reads again and uses the same payload and UUID. The pending retry is in memory. On reload check the ledger before manually resubmitting.
+
+## Pickup lifecycle and accounting
+
+| Action | Starting condition | Result |
+| --- | --- | --- |
+| Claim | Eligible stock–request match with sufficient suggested quantity | Creates a `claimed` pickup and reserves both stock and demand. |
+| Mark collected | `claimed`, including a missed claim | Advances to `in_transit`. Reservation remains in effect. |
+| Release | `claimed` | Advances to `released`. Frees inventory and reopens demand. The UI offers direct release before a cutoff is missed. |
+| Reopen pickup | `claimed` and pickup cutoff has arrived | Changes to `open`; the same items remain held for the same shelter. The row becomes available for takeover. |
+| Take over | `open` | Releases the previous row and creates a new `claimed` row for the same stock, shelter, and full quantity, in one write. The new volunteer supplies a new cutoff. |
+| Return items to stock | `open` | Changes that row to `released` and frees the reservation. This is for stock that was never collected. |
+| Change delivery | Original `in_transit` pickup | Retire the row, create nonzero keep/send legs in transit and a possible `return_due` leg, and update the source request once. |
+| Direct physical return | `return_due` | Record cumulative increases. At full quantity the row becomes `returned_to_source`. Both states are excluded from shelter commitments and receipts. |
+| Record delivery | `in_transit` | Changes to `delivered` and records received quantity from zero through the shipped quantity. Any shortfall becomes unmet demand immediately. |
+| Record return | `delivered` with an explicitly recorded received quantity and outstanding items | Updates the cumulative amount physically returned to the original stock batch. Returns restore only the increase in that cumulative total and preserve the original delivery time. |
+
+A missed pickup is computed when a view is generated. It is a claim with `pickupBy <= now`. Time passing alone does not change stored status or release anything. The UI shows **Pickup missed**, offers **Reopen pickup**, and still allows **Mark collected** if the handoff did occur. A currently claimed pickup is included in the active count even when flagged as missed. Open pickups are shown in a separate attention count.
+
+### Rules that keep inventory consistent
+
+- For each stock batch, **available = logged quantity − sum of shipped/reserved quantities less their recorded returns for all non-released pickups**. Collected and short-delivered items remain committed to their original stock batch until returned.
+- For each request, **delivered = actual received on delivered pickups**. **Reserved = the quantity held by claimed, open, and in-transit pickups**. **Remaining = requested − delivered − reserved**. A suggestion has no accounting effect until someone claims it.
+- For a delivered pickup, **unaccounted = pickup quantity − received − returned**. For a direct return, unaccounted equals quantity less returned. All other states show zero. Receiving zero closes the pickup as a recorded delivery outcome and reopens the entire quantity of demand.
+- **Planned** is the amount the current planner can assign to a request from available stock. **Gap outside the plan = remaining − planned**. **Needs volunteer** counts the reserved quantities on missed or open pickups.
+- A request is overdue once its deadline arrives and actual delivered quantity is below the total. On-time units count only delivered pickups recorded at or before its current deadline. Changing a request's deadline can affect historical on-time totals. A return leaves the delivery timestamp intact.
+- Edits may reduce totals to zero when nothing is committed. A stock total must cover inventory already used. A request total must cover actual deliveries plus active reservations.
+- Older pickups with no explicit `received` field count as fully delivered when their stored status is `delivered`. Missing `returned` defaults to zero. Legacy records also work without a deadline or pickup cutoff. There is no separate migration step for these fields.
+
+## Delivery planner
+
+The shared planner is authoritative on the server and rebuilt on every workspace view. It produces allocations for a single item type between specific batch and request rows. The algorithm in [server/domain.mjs](server/domain.mjs) is deterministic for the same saved state and check time.
+
+1. Compute batch availability and request coverage from the pickup ledger.
+2. Sort requests by priority. Within each priority, sort future deadlines first, overdue deadlines second, and undated requests third. Each dated bucket uses ascending deadline. Creation time and ID break remaining ties. Requests whose deadline has just arrived move into the overdue sorting bucket.
+3. Consider requests with remaining demand. Group by exact priority, deadline (including null), and item. In sorted group order, calculate how much compatible stock is still unallocated. A batch's allocation is deducted from a temporary balance, so the same units cannot appear in two suggestions.
+4. When stock is sufficient, allocate each group's remaining quantities. For a shortage across several tied requests, assign one unit at a time to the request whose resulting proportion of covered quantity would be lowest. Previous deliveries and reservations count toward coverage. Equal ratios go to the earlier request in sorted order. This preserves the proportions as suggestions get claimed in the tested scenario.
+5. Within a group, try allocating same-locality stock to each request first, then use stock from other localities. Compare locality text case-insensitively. Prefer the largest remaining compatible batch, then source name, then ID. Locality here is a string match, with no distance or travel-time computation.
+6. Return each match as `{ stockId, requestId, quantity, sameArea }`. The workspace view adds per-request planned amounts and indicates when several tied requests shared scarce stock. The API recomputes the plan for a claim and rejects a quantity above the current suggestion.
+
+Pickup cutoffs and shelter deadlines use ISO UTC timestamps with millisecond precision on the API. The frontend accepts and displays scheduling times in the browser's local time and converts form values to UTC. The server requires a supplied cutoff to be strictly in the future. It must be strictly before the shelter deadline when that deadline is still in the future. The UI always requires a cutoff. The API requires one for takeovers and requests with a deadline, and permits a missing cutoff on a direct claim for an undated request. Activity shows relative time for recent changes and uses Indian formatting and the Asia/Kolkata time zone for older date and tooltip displays.
+
+## Demo data and repeatable walkthrough
+
+A fresh demo seeds times relative to creation, so each new demo starts with a missed pickup and future shelter deadlines. It has five batches at three collection points, five shelter requests, four pickup records, and four activity events.
+
+| Stock ID | Collection point | Locality | Item | Logged | Initially available |
+| --- | --- | --- | --- | ---: | ---: |
+| s1 | North Campus Drive | Civil Lines | Blankets | 84 | 60 |
+| s2 | Community Drop-off | Lajpat Nagar | Jackets | 44 | 24 |
+| s3 | Neighbourhood Winter Drive | Dwarka | Blankets | 36 | 24 |
+| s4 | Community Drop-off | Lajpat Nagar | Sweaters | 24 | 24 |
+| s5 | North Campus Drive | Civil Lines | Winter kits | 18 | 18 |
+
+| Request ID | Shelter | Locality | Item and quantity | Priority | Initial deadline |
+| --- | --- | --- | --- | --- | --- |
+| n1 | Yamuna Night Shelter | Civil Lines | 60 blankets | Urgent | None |
+| n2 | Umeed Transit Home | Lajpat Nagar | 35 jackets | High | Two hours after creation |
+| n3 | Dwarka Community Shelter | Dwarka | 40 blankets | High | None |
+| n4 | Seva Community Home | Saket | 28 sweaters | Normal | Three hours after creation |
+| n5 | Asha Night Shelter | Lajpat Nagar | 20 sweaters | Normal | Three hours after creation |
+
+| Pickup ID | Source → request | Volunteer | Quantity | Initial state |
+| --- | --- | --- | ---: | --- |
+| p1 | s1 → n1 | Ananya | 24 | Delivered |
+| p2 | s2 → n2 | Kabir | 12 | Delivered |
+| p3 | s3 → n3 | Meera | 12 | In transit |
+| p4 | s2 → n2 | Aarav | 8 | Claimed, cut off five minutes before demo creation |
+
+Fresh dashboard totals are **150 available items, five open requests, 127 items to assign, two active pickups (one in transit), and 36 items delivered**. Umeed starts with 12 delivered on time, eight reserved, and 15 still to assign.
+
+1. Create a fresh demo and filter the delivery plan to **Sweaters**. The 24 sweaters split into **14 to Seva** and **10 to Asha**. The gaps are 14 and 10, respectively.
+2. Open **Pickups** from the missed pickup alert and select **Reopen pickup** for Umeed's eight jackets. The eight stay reserved for Umeed.
+3. Select **Try two volunteers** on the reopened row. Enter a time in the future and before Umeed's deadline. One claim succeeds and the other is blocked. The previous row is released and the new pickup still holds exactly eight jackets for Umeed.
+4. On the accepted pickup, choose **Mark collected**, then **Record delivery** and enter **5**. If recorded before the deadline, Umeed's on-time quantity rises from 12 to **17**. Overall 18 jackets are now left to assign to that shelter, three more than before. Collection-point availability stays **24**, with **3 still to account for**.
+5. Choose **Record return** and enter cumulative returned quantity **3**. Collection-point availability rises to **27**, the unaccounted count falls to zero, and Umeed still needs 18 jackets. The activity and CSV give a record of the movement.
+
+The original jacket recording outline described a public repository, short writeup, and public or unlisted YouTube demo under three minutes, with AWS shown in the demo. The original deadline reference is Sunday, December 20, 2026 at midnight IST. These are submission notes from the repository. Event timing and submission status were outside the local verification. [Event schedule](https://www.wemakedevs.org/aws/winter#schedule), [Submission rules](https://www.wemakedevs.org/aws/winter/rules)
+
+## Data contract, validation, and concurrency
+
+### Persisted workspace
+
+| Record | Fields |
+| --- | --- |
+| Workspace | `mode` (`demo` or `empty`), `version` starting at 1, `updatedAt`, arrays `stock`, `requests`, `pickups`, `activity`, and `applied` action IDs |
+| Stock | `id`, `name`, `area`, `item`, `quantity` |
+| Request | Stock-like fields for the shelter, plus `priority`, `createdAt`, and optional or null `neededBy` |
+| Pickup | `id`, `stockId`, `requestId`, `quantity`, `volunteer`, `status`, `updatedAt`, optional or null `pickupBy`, optional `received`, `returned` and `revision` |
+| Activity | `id`, `kind`, `message`, `at` |
+| DynamoDB item wrapper | String partition key `id`, top-level `version` for conditional writes, nested `workspace`, and `expiresAt` on demo items |
+
+New stock, request, and first pickup IDs use the initiating action's UUID. Demo rows instead have short seed IDs. Pickup rows reference existing stock and requests by ID. A workspace view sends `mode`, `version`, `updatedAt`, `storage`, `checkedAt`, `stock`, `requests`, `matches`, `pickups`, and `activity`. It augments stock with `available`, requests with `delivered`, `reserved`, `remaining`, `deliveredOnTime`, `needsVolunteer`, `overdue`, `planned`, and `sharedShortage`, and pickups with `missed` and `unaccounted`. The `applied` array stays server-side.
+
+### HTTP API
+
+| Method and path | Input | Success |
+| --- | --- | --- |
+| `GET /api/health` | None | 200 with `{ storage }`, reporting the configured adapter |
+| `POST /api/workspaces` | `{ mode: "demo" }` or `{ mode: "empty" }` | 201 with `{ id, workspace }` |
+| `GET /api/workspaces/:id` | Workspace UUID | 200 with `{ workspace }` |
+| `POST /api/workspaces/:id/actions` | `{ id, type, ...fields }`; the body ID is the action UUID | 200 with the current `{ workspace }` |
+
+| Action type | Fields after `id` and `type` |
+| --- | --- |
+| `add-stock` | `name`, `area`, `item`, `quantity` |
+| `add-request` | `name`, `area`, `item`, `quantity`, `priority`, optional `neededBy` |
+| `edit-stock` | `targetId`, `quantity` |
+| `edit-request` | `targetId`, `quantity`, `priority`, optional `neededBy`. Omission preserves the stored deadline and null clears it. |
+| `revise-run` | `targetId`, integer `sourceTotal` 0–999, explicit `toRequestId` or null, positive integer `planVersion`, literal `confirmed: true`. Unexpected fields rejected. |
+| `claim` | `stockId`, `requestId`, `quantity`, `volunteer`, `pickupBy` under the cutoff rules above, optional `planVersion`. The standard claim UI sends the plan version. |
+| `claim-reopened` | `targetId` of the open pickup, `volunteer`, `pickupBy`, optional `planVersion` |
+| `collect`, `release`, `reopen`, `free-items` | `targetId` of the pickup |
+| `deliver` | `targetId`, optional `received`, which defaults to the entire pickup quantity for older API callers. The UI submits an explicit quantity. |
+| `return-items` | `targetId`, `totalReturned` as a cumulative count at the original site |
+
+Workspace and action IDs are validated as lowercase v4 UUIDs. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs.
+
+Errors are `{ error: "..." }` with 400 for invalid inputs, 404 for missing workspaces or referenced rows, 405 for unavailable methods on valid workspace routes, 409 for stale or conflicting actions and limits, and 413 for oversized requests. Unexpected errors produce a generic 500. API responses are marked `no-store`. Health describes configuration and does not read storage.
+
+### Revision wire example
+
+For the fixture's first driver's actual pickup UUID, use the current workspace version. The following identifiers are illustrative.
+
+```json
+{
+  "id": "7ef182e1-9688-489d-a468-a1d88938c9d1",
+  "type": "revise-run",
+  "targetId": "672afc5d-4db6-47dc-a1ae-71275b2c8292",
+  "sourceTotal": 6,
+  "toRequestId": "n5",
+  "planVersion": 4,
+  "confirmed": true
+}
+```
+
+The first emitted leg uses the action UUID. The API allocates extra UUIDs once before its retry loop. Each leg carries the original batch, alias and historical cutoff. Its `revision` contains `changeId`, `previousId`, `fromRequestId`, `previousQuantity`, `previousTotal`, `revisedTotal`, `leg` (keep, send or back) and `at`. The browser groups by change ID. Only the original unsplit pickup is eligible. A retired parent command returns 409 even for implicit full delivery. Its ID is protected against reuse while referenced. Replaying a retained action ID returns the current view before validation.
+
+Normal request edits carry the opening `planVersion`. The server checks supplied versions and requires a matching version for requests referenced by revision legs, including the original request. Version or material timing changes invalidate the review. A replacement can prune the oldest released rows at the 180-row cap. Insufficient space fails the whole operation. The API also rejects a changed workspace whose UTF-8 JSON exceeds 350,000 bytes, leaving headroom for the DynamoDB wrapper. Keep the bounded activity and replay windows in mind when investigating a delayed response.
+
+### One write per accepted change
+
+1. Read the workspace snapshot. The DynamoDB adapter uses a strongly consistent read.
+2. If the action UUID is still in the applied window, return the current workspace. Otherwise validate and apply the command to a copy of the snapshot, update timestamps and activity, and increment `version`.
+3. Write the entire updated workspace conditionally on the stored version. Workspace creation instead requires that its ID is absent.
+4. Retry against the fresh snapshot if the version check fails. The API tries up to five times, then responds with 409. A command that has become invalid can fail immediately during revalidation.
+5. Identical delivery counts and identical cumulative return counts also behave as no-ops with different action IDs, subject to the command's state and input rules. A changed delivery count after recording or a lower cumulative return total conflicts.
+
+DynamoDB enforces the version check atomically across independent processes. The local file adapter compares the version and replaces the file synchronously through a temporary file and rename. That adapter is designed for one Node process. The client refreshes on a 409 and closes stale claim, takeover, delivery, and return dialogs. Each new action gets a UUID and uncertain retries reuse it. The API deduplicates retries carrying the same ID, while the browser has no persistent action queue or automatic network retry. [AWS optimistic locking reference linked by the repository](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/BestPractices_OptimisticLocking.html)
+
+## Architecture and operations
+
+```mermaid
+flowchart LR
+  Local --> Preview["Shared planner on detached snapshot"]
+  Local["Local browser"] --> Vite["Vite dev server"]
+  Vite --> HTTP["Node HTTP API"]
+  HTTP --> API["Shared API and domain"]
+  Cloud["Cloud browser"] --> GW["API Gateway HTTP API"]
+  GW --> Lambda["Node.js 22 Lambda"]
+  Lambda --> Static["Built React frontend"]
+  Lambda --> API
+  API --> Store["Storage adapter"]
+  Store --> Extend["ExtendDB + SQLite locally"]
+  Store --> Dynamo["Amazon DynamoDB on AWS"]
+  Store --> File["Optional local JSON files"]
+```
+
+- **Development.** `npm run dev` starts ExtendDB through `@extenddb/dev` and initializes the `WarmRoute` table, unless a table is already configured or file mode is selected. It launches the Node API in watch mode and Vite with a strict port, and stops its child processes on shutdown. ExtendDB runs locally and persists to `.warmroute/workspaces.sqlite`. Both ExtendDB and Amazon DynamoDB use the same AWS SDK adapter.
+- **File mode.** `WARMROUTE_STORAGE=file npm run dev` skips automatic ExtendDB startup. With no `WARMROUTE_TABLE`, the app uses JSON workspace files in `.warmroute/` or `WARMROUTE_DATA_DIR`. The file adapter has no automated demo expiry.
+- **Built local app.** `npm run build` creates `dist/`. Run `npm start` from the repo root and open `http://127.0.0.1:8787/`. Node serves the built UI and API from one origin. This command alone does not start ExtendDB. It selects storage from the environment and otherwise uses files.
+- **Externally managed local database.** Set `WARMROUTE_TABLE` and `DYNAMODB_ENDPOINT` to use an existing DynamoDB-compatible service. `npm run db:init` creates the local table if needed and waits for it to exist. The CLI requires both variables. `AWS_REGION` defaults to `ap-south-1`. Local endpoint credentials come from `WARMROUTE_LOCAL_KEY` and `WARMROUTE_LOCAL_SECRET` or the local defaults. `WARMROUTE_DATABASE_LABEL` can override the DynamoDB storage label. The development Vite proxy targets port 8787 even if `PORT` is set for Node.
+- **Static delivery.** The shared static handler serves built HTML, JavaScript, CSS, WebP, and WOFF2 using GET or HEAD. Assets under `/assets/` get immutable caching and root/static public files are revalidated. Static responses include a same-origin content security policy, `nosniff`, and a no-referrer policy. Lambda encodes binary static bodies for API Gateway.
+- **AWS packaging.** `npm run package:aws` builds the frontend and copies `dist/` and server source to `.deploy/lambda/`, excluding test files. It writes a minimal runtime manifest with the two AWS SDK package versions pinned from the repository lockfile.
+
+### AWS deployment workflow
+
+```sh
+npm run package:aws
+sam validate --region ap-south-1
+sam build
+node scripts/package-checks.mjs
+# Only after separate authorization for a dedicated AWS account, stack and region
+sam deploy --guided
+```
+
+The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 10-second timeout, gives it `GetItem` and `PutItem` on that table, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. A real deployment needs an AWS account/profile and the SAM CLI. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
+
+Inspect the change set before execution. Avoid destructive replacements. After authorization verify a private synthetic demo, race, revision and reload from a second browser at AppUrl. Confirm persistence using sanitized logs or an approved table read. Keep edit links and account details private. Cloud resources may incur charges. On a failed rollout inspect stack events and rollback status, retain the table, and review outstanding resources with the owner. Redeploy the last approved compatible build after reviewing its change set. Do not delete a live table.
+
+A successful DynamoDB write to a demo item sets its TTL timestamp to 14 days from that write. Read requests and action no-ops leave the expiration unchanged. Blank items have no TTL field. The table setting is in SAM, while the local table initialization script only creates the key schema and billing settings.
+
+### Runtime and presentation
+
+| Dependency | Locked version | Use |
+| --- | --- | --- |
+| React and React DOM | 19.3.1 | Browser UI |
+| Vite / Vite React plugin | 7.3.8 / 5.2.0 | Development and bundling |
+| AWS SDK DynamoDB client / document client | 3.1193.0 / 3.1193.0 | Reads and conditional writes against DynamoDB-compatible stores |
+| ExtendDB dev | 1.2.0 | Local DynamoDB-compatible service |
+| Lucide React | 0.468.0 | Icons |
+| Manrope variable font | 5.3.2 | Self-hosted UI typography |
+
+The frontend uses custom responsive CSS, a sidebar with mobile drawer, a lavender hero, native modal dialogs, focus styles, keyboard dismissal, a skip link, reduced-motion styles, and live status and alert regions. The hero image is a 768 × 512 WebP generated with OpenAI ImageGen. The original prompt is in [CREDITS.md](CREDITS.md). The README also credits OpenAI Codex for research, implementation, and verification, and records Lucide and Manrope licensing information.
+
+## Repository map
+
+| File | Responsibility |
+| --- | --- |
+| [PROJECT_REPORT.md](PROJECT_REPORT.md) | Release handoff, operating instructions, verification and recording script |
+| [README.md](README.md) | Product rationale, feature overview, local setup, AWS architecture/deployment, demo recording outline, event notes, and credits |
+| [CREDITS.md](CREDITS.md) | Hero image generation attribution and prompt |
+| [.gitignore](.gitignore) | Excludes dependencies, builds, cloud packaging, local DB, `.env*`, macOS metadata, and SAM deployment configuration |
+| [index.html](index.html) | HTML entry, application metadata, React root, and module entry |
+| [package.json](package.json) | Package metadata, Node engine requirement, dependency ranges, and npm scripts |
+| [package-lock.json](package-lock.json) | Exact dependency tree for reproducible install |
+| [public/winter-donations.webp](public/winter-donations.webp) | Dashboard hero artwork |
+| [vite.config.js](vite.config.js) | Vite React plugin, loopback dev host and port, API proxy |
+| [src/main.jsx](src/main.jsx) | App shell, navigation, workspace loading/sharing, polling, mutation submission, demo race, CSV export, messages |
+| [src/views.jsx](src/views.jsx) | Dashboard, plan, shelter coverage, searchable registries, pickup actions, activity |
+| [src/modals.jsx](src/modals.jsx) | Add/edit, claim/takeover, delivery/return, race, and share dialogs |
+| [src/drive.jsx](src/drive.jsx) | Grouped loads, change review, item breakdown, collection draft and stock preview dialogs |
+| [src/tasks.mjs](src/tasks.mjs) | Gap and recovery counts, message construction, detached preview and next task |
+| [src/ui.jsx](src/ui.jsx) | Shared UI components, item/status presentation, timestamp formatting and local-time helpers |
+| [src/styles.css](src/styles.css) | Complete UI styling, responsive breakpoints, artwork integration, and reduced motion |
+| [server/domain.mjs](server/domain.mjs) | Demo seed, planner, derived view, domain validation, pickup transitions, stock/demand accounting, revisions |
+| [server/api.mjs](server/api.mjs) | Routes, body and UUID validation, API responses, versioned write retries |
+| [server/store.mjs](server/store.mjs) | AWS SDK client, DynamoDB and local file adapters |
+| [server/http.mjs](server/http.mjs) | Local HTTP entry point and body-size handling |
+| [server/lambda.mjs](server/lambda.mjs) | API Gateway Lambda entry point and binary responses |
+| [server/static.mjs](server/static.mjs) | Built frontend file serving, MIME types, cache and response headers |
+| [server/workspace.test.mjs](server/workspace.test.mjs) | Eighteen automated domain and API tests, integration adapter setup, controlled concurrency |
+| [scripts/browser-checks.mjs](scripts/browser-checks.mjs) | Chrome production journeys and local screenshots |
+| [scripts/local-checks.mjs](scripts/local-checks.mjs) | Isolated HTTP checks on both adapters |
+| [scripts/warmroute-checks.mjs](scripts/warmroute-checks.mjs) | Supplied reference sweep and HTTP acceptance cases |
+| [scripts/package-checks.mjs](scripts/package-checks.mjs) | Local SAM artifact handler integration with ExtendDB |
+| [scripts/dev.mjs](scripts/dev.mjs) | Local database/API/Vite orchestration and cleanup |
+| [scripts/local-database.mjs](scripts/local-database.mjs) | ExtendDB lifecycle and environment wiring |
+| [scripts/create-table.mjs](scripts/create-table.mjs) | Local DynamoDB table initialization |
+| [scripts/package-aws.mjs](scripts/package-aws.mjs) | Build artifact staging and minimal Lambda manifest |
+| [template.yaml](template.yaml) | AWS SAM resources, permissions, and application URL output |
+
+## Verification
+
+Checks ran on 19 December 2026 IST on macOS with Node 24.4.1, npm 11.4.2, temporary Playwright 1.66.1 with installed Chrome and isolated SAM CLI 1.175.0. The baseline had eight tests per adapter. Run from the root after `unset WARMROUTE_TABLE DYNAMODB_ENDPOINT WARMROUTE_STORAGE WARMROUTE_DATABASE_LABEL`. See [README verification](README.md#verify-locally) for the isolated browser installation.
+
+| Check | Observed result |
+| --- | --- |
+| `npm ci`, `npm run build`, `npm run package:aws` | Passed clean install, production Vite build and Lambda staging. |
+| `node scripts/warmroute-checks.mjs` | Reference only, 110,250 valid and 63,000 out-of-scope inputs passed. |
+| `npm test` | 18/18 passed, including synchronized reads with in-memory ExtendDB. |
+| `WARMROUTE_STORAGE=file npm test` | 18/18 passed using temporary file storage. |
+| `node scripts/local-checks.mjs` | Four HTTP scenarios per adapter passed on isolated ephemeral loopback ports. Covered replay and retired parent, 6/3/5 returns, full cancellation, competing revision and receipt. |
+| `node scripts/browser-checks.mjs` with Playwright module configured | Passed built Chrome journeys in isolated profiles at 360, 820 and 1280 px. Verified 14/10, preview 21/15, 200/409 independent claims, next-task choice, stale receipt and edit, 6/8/10, activity and CSV, copy fallback, limited-room return, zero receipt, no alternate, stale preview, lost response, failed fetch, jacket recovery, blank reload and switch during a write. |
+| `sam validate --region ap-south-1`, `sam build` | Basic template validation and local Node.js build passed. Build output under `.aws-sam/build/WarmRouteFunction`. |
+| `node scripts/package-checks.mjs` | Passed direct invocation of SAM artifact with API Gateway event shapes, base64 bodies, JS and WebP, no-store, conditional race and readback on local ExtendDB. |
+| Container and cloud | Docker absent, so SAM local container invocation was unavailable. Live AWS deployment and verification lacked separate authorization. No cloud proof or public submission is claimed. |
+
+The browser script prints the local evidence directory on each run, including desktop, mobile, tablet, preview, race, review, changed, receipts and draft PNGs. It keeps screenshots outside Git. The production arithmetic test independently compares the actual split function over the full reference range. Additional tests exercise revision-versus-receipt and revision-versus-revision races, stale IDs, duplicate sites, invalid values, pruning and capacity, oversize rejection, a large marshalled UTF-8 document, next-task selection and detached planner behavior. The original eight scenarios remain covered.
+
+1. Urgent requests receive stock first with no overlapping promises.
+2. The earliest deadline takes priority, proportional sharing and locality allocation behave as expected, and coverage stays consistent through claims and deliveries.
+3. Invalid cutoff times are rejected, only uncollected pickups become missed, late deliveries are counted correctly, and reopening/release update availability as designed.
+4. Simultaneous initial claims from the same snapshot persist one reservation, with replay of the winning action remaining idempotent.
+5. Reopening holds stock for the original shelter, competing backups yield one winner, and the replacement can complete delivery.
+6. Collect, deliver, and release preserve demand and inventory totals, including validation against invalid transitions and reducing a request below committed quantity.
+7. Concurrent conflicting delivery quantities yield one recorded result. Cumulative duplicate returns credit inventory only once and keep the delivery timestamp.
+8. A zero-item delivery makes the entire requested amount unmet while collected stock remains unaccounted for.
+
+Concurrency tests synchronize the first two reads to force both writes to start from the same version. This exercises conditional-write behavior rather than relying on request timing alone.
+
+## Current scope and constraints for follow-up work
+
+| Area | Current behavior and open boundary |
+| --- | --- |
+| Access and privacy | Workspace IDs are editable bearer links. There are no accounts, roles, per-volunteer authorization, invite approvals, or revocation controls. A volunteer alias is a label. The README asks users to keep beneficiary and contact details out of demo data. |
+| Workflow granularity | The plan is a set of stock-to-request suggestions. One original pickup uses one stock batch and may split once into up to two shelter legs and a return. Routing, maps, traffic, distance estimates, multi-stop optimization, and live vehicle locations are outside the current model. |
+| Reminder and recovery operations | Missed cutoffs are detected on reads. Reopening, freeing stock, takeover, and recording returns are user actions. There are no background tasks, automatic dispatch, push/SMS/email reminders, or volunteer availability schedules. |
+| Reconciliation | A recorded received count has no correction action. Returning stock is cumulative and tied to the original batch. Outstanding items have no write-off, loss disposition, transfer, or separate incident workflow. |
+| Record management | Create and constrained edits are implemented for stock and requests. The API has no delete, bulk import, configurable item taxonomy, shelter/volunteer directory, or workspace listing. The UI remembers one workspace ID at a time, and older links still identify their own workspaces. |
+| Persistence and scale | Each workspace is one bounded item, so all changes contend on one version and read/write the full workspace. The activity list is bounded, and old released pickups can be pruned once the pickup cap is reached. CSV is a snapshot of retained records. |
+| Deployment and evidence | AWS infrastructure is described and packaged locally. The repository contains no checked-in deployment URL, CI workflow or submission receipt. |
+| Licensing and credits | Project and third-party credits are present. There is no repository-level LICENSE file at the source baseline. |
+
+If the next task changes claims, delivery, or return behavior, start with the domain rules, the API action schema, and the matching UI action in `src/views.jsx` or `src/modals.jsx`. Preserve the distinction between an open reservation, actual delivered quantity, and physical stock returned. For a change to scheduling or planning, check both `workspaceView` and claim validation because the server uses the same current plan to generate suggestions and to accept claims.
+
+## Git history at the handoff
+
+| Commit | Change |
+| --- | --- |
+| `873a0eb` | Initial WarmRoute product, frontend, API, persistence, test base, and infrastructure |
+| `eadc656` | Deadline-aware planning, scarcity sharing, and missed-pickup recovery with backup claims |
+| `019b12c` | Actual received quantities, zero/short deliveries, cumulative physical returns, activity/CSV updates, and accounting tests |
+
+The release added atomic revisions, delivery UI, four-way item counts, detached stock projections, follow-up tasks and executable checks. See commits `a9a11dd`, `b40f8a5`, `d0afa19`, `e384e45`, `bfd55a0` and `224e510`. The starting commit is historical.
+
+## Record the 24-sweater demo in 2 minutes 50 seconds
+
+Start a fresh demo. Open the same link in a second browser profile and keep **Pickups** ready. Choose pickup times roughly 30 minutes ahead, before the three-hour sweater deadline. Only the demo workspace has the race controls.
+
+| Time | What to show |
+| --- | --- |
+| 0:00–0:15 | In **What the drive needs**, preview 12 extra sweaters. The proposed 14 for Seva and 10 for Asha become 21 and 15. Close the preview. Actual stock stays at 24. |
+| 0:15–0:40 | Click **24 ready to assign** on Sweaters. In the plan choose Seva's 14 for the race. Click **Try two volunteers**, set a cutoff and **Send both claims**. Read the winning alias from the screen. The requests return 200 and 409 in the tested race. |
+| 0:40–0:58 | **Review next pickup** opens Asha's 10. Enter the other alias, set a cutoff and confirm. In **Pickups**, mark only the 14 collected. All 24 are held and 14 are on board. |
+| 0:58–1:35 | Another group covered 22 of Seva's 28. On the 14-unit row choose **Change delivery**, enter **6**, and choose Asha. Show 6 kept, 8 redirected and 0 due back. Confirm the simulated calls with both shelters and the driver, then save. Refresh the second browser with ↻. The first driver still holds 14. |
+| 1:35–2:05 | **Record delivery** separately for 6 and 8. Collect and record the other 10. Seva has 6, Asha has 18 and needs 2. The drive has recorded 60 delivered items including its initial 36. |
+| 2:05–2:32 | Show the local ExtendDB storage indicator, the conditional version check in `server/store.mjs`, and the successful SAM build and packaged handler check from the commands below. Identify the database as local. |
+| 2:32–2:50 | On Overview, click **2 more needed** for sweaters. Copy the collection draft. At fixed revised demand of 26, the split served 24 in this simulation. The original trip could have handed over 16 with eight to bring back. |
+
+The other action counts separate stock ready for assignment, missed or reopened pickups and outstanding returns. A pending return can overlap a supply gap. Check it before requesting more. Drivers and shelters must confirm fit, capacity and travel themselves. The planner uses exact item and locality text, priority, deadlines and proportional coverage. A collected pickup can be revised once. The retained CSV snapshot includes leg IDs, original request and actual returns. See the [full project report](PROJECT_REPORT.md) for edge cases, APIs, test evidence and the jacket recovery demo.
+
+## Short submission write-up
+
+WarmRoute helps student volunteers coordinate a winter drive when two people claim the same bundle or a shelter changes its needs mid-trip. A shared plan balances scarce donations by priority, deadline and existing coverage. A losing volunteer can review another task. A coordinator can redirect a collected load and account for each receipt and return. In our fictional 24-sweater run, the team recorded six at Seva and 18 at Asha, leaving two still needed. We tested conditional writes locally through the AWS SDK and ExtendDB and built the API Gateway, Lambda and DynamoDB application with AWS SAM.
+
+## Team handoff
+
+Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The schedule in the original documentation is historical context and was not independently checked during local engineering.
+
+OpenAI Codex assisted with implementation, review, tests and this handoff. The pre-existing dashboard artwork was generated using ImageGen. See [artwork credit](CREDITS.md) and [project credits](README.md#credits).

@@ -1,3 +1,4 @@
+import { draft, nextTask, previewStock, totals } from '../src/tasks.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { api } from './api.mjs';
-import { applyCommand, initialWorkspace, workspaceView } from './domain.mjs';
+import { splitLoad, applyCommand, initialWorkspace, workspaceView } from './domain.mjs';
 import { makeStore } from './store.mjs';
 import { createWorkspaceTable } from '../scripts/create-table.mjs';
 import { startLocalDatabase } from '../scripts/local-database.mjs';
@@ -268,7 +269,6 @@ test('a shelter that received nothing still needs the whole pickup', () => {
   assert.equal(view.stock.find((entry) => entry.id === 's3').available, 24);
 });
 
-import { splitLoad } from './domain.mjs';
 
 test('split production arithmetic agrees with the bounded reference', () => {
   for (let q = 1; q <= 20; q++) {
@@ -308,3 +308,148 @@ for (const rival of ['deliver','revise-run']) {
     assert.equal((await store.get(id)).version,5);
   });
 }
+
+
+test('supply tasks separate recovery and donations and preview uses a detached snapshot',async()=>{
+ const {id,workspace}=await newDemo();
+ const before=await store.get(id);
+ assert.deepEqual(totals(workspace,'Jackets'),{gap:0,ready:15,help:8,pending:0});
+ assert.equal(draft(workspace,'Jackets'),'');
+ assert.deepEqual(totals(workspace,'Sweaters'),{gap:24,ready:24,help:0,pending:0});
+ for(const invalid of [0,1.2,'1',-1,976])assert.equal(previewStock(workspace,'s4',invalid),null);
+ assert.equal(previewStock(workspace,'missing',2),null);
+ const after=previewStock(workspace,'s4',12);
+ assert.equal(after.version,workspace.version);
+ assert.equal(after.checkedAt,workspace.checkedAt);
+ assert.deepEqual(after.requests.filter(r=>r.item==='Sweaters').map(r=>r.planned),[21,15]);
+ assert.equal(totals(after,'Sweaters').gap,12);
+ assert.equal(workspace.stock.find(s=>s.id==='s4').quantity,24);
+ assert.deepEqual(await store.get(id),before);
+ assert.doesNotMatch(draft(workspace,'Sweaters'),/workspace|Aarav|Saket|Seva/);
+});
+
+
+test('next task prefers open takeovers and excludes the original match',()=>{
+ const view=workspaceView(initialWorkspace('demo'),'test');
+ const failed={match:{source:view.stock[3],request:view.requests.find(r=>r.id==='n4')}};
+ assert.equal(nextTask(view,failed).match.requestId,'n5');
+ const pickup={...view.pickups[0],stockId:'s4',requestId:'n5',status:'open'};
+ assert.equal(nextTask({...view,pickups:[pickup]},failed).pickup,pickup);
+ assert.equal(nextTask({...view,matches:[]},failed),null);
+});
+
+test('invalid revisions and stale clients preserve the saved snapshot',async()=>{
+ const {id,revise}=await sweaterRun();
+ const before=await store.get(id);
+ for(const fields of [{sourceTotal:-1},{sourceTotal:1000},{sourceTotal:'6'},{sourceTotal:4.5},{confirmed:1},{planVersion:undefined},{toRequestId:undefined},{send:3}]){
+   assert.equal((await action(id,{...revise,...fields})).statusCode,400);
+ }
+ for(const fields of [{sourceTotal:14},{planVersion:1},{targetId:'p4'},{toRequestId:'n4'},{toRequestId:'n2'}]){
+   assert.equal((await action(id,{...revise,...fields})).statusCode,409);
+ }
+ assert.deepEqual(await store.get(id),before);
+ const state=JSON.parse((await action(id,revise)).body).workspace;
+ assert.equal(state.version,5);
+ assert.equal(state.activity[0].kind,'revise-run');
+ assert.equal(draft(state,'Sweaters').startsWith('Our drive still needs 2 sweaters.'),true);
+ for(const planVersion of [undefined,4]){
+   const edit=command('edit-request',{targetId:'n4',priority:'High',quantity:28,planVersion});
+   assert.equal((await action(id,edit)).statusCode,409);
+ }
+ for(const received of [undefined,3]){
+   assert.equal((await action(id,command('deliver',{targetId:revise.targetId,received}))).statusCode,409);
+ }
+ const saved=await store.get(id);
+ const at=saved.updatedAt;
+ saved.applied=[];
+ for(const type of ['add-stock','add-request','claim','claim-reopened']){
+   assert.throws(()=>applyCommand(saved,{type,id:revise.targetId},at),{status:409});
+ }
+ assert.throws(()=>applyCommand(saved,{...revise,targetId:revise.id,id:randomUUID(),planVersion:5},at),{status:409});
+ assert.equal((await store.get(id)).version,5);
+});
+
+test('revision capacity, collisions, alternate identity and full redirect',async()=>{
+ const {id,revise}=await sweaterRun();
+ const w=await store.get(id);
+ const at=w.updatedAt;
+ const run=(c=revise,ids=[randomUUID(),randomUUID()])=>applyCommand(w,c,at,ids);
+ const alternate=w.requests.find(r=>r.id==='n5');
+ alternate.quantity=24;
+ const all=run({...revise,sourceTotal:0});
+ assert.deepEqual(all.pickups.filter(p=>p.revision).map(p=>p.revision.leg),['send']);
+ assert.throws(()=>run(revise,[revise.targetId]),{status:409});
+ alternate.quantity=10;
+ assert.throws(()=>run(),{status:409});
+ alternate.quantity=13;
+ const duplicate=structuredClone(w);
+ Object.assign(duplicate.requests.find(r=>r.id==='n5'),{name:' SEVA COMMUNITY home',area:' saket '});
+ assert.throws(()=>applyCommand(duplicate,revise,at,[randomUUID(),randomUUID()]),{status:409});
+ while(w.pickups.length<179)w.pickups.push({...w.pickups[0],id:randomUUID(),status:'delivered',received:0,returned:w.pickups[0].quantity});
+ assert.throws(()=>run(),{status:409});
+ w.pickups.at(-1).status='released';
+ const next=run();
+ assert.equal(next.pickups.length,180);
+ assert.deepEqual(next.pickups.slice(0,3).map(p=>p.quantity),[6,3,5]);
+ assert.equal(workspaceView(next,'test',at).stock.find(s=>s.id==='s4').available,0);
+ const short=applyCommand(next,command('deliver',{targetId:next.pickups[0].id,received:2}),at);
+ const returned=applyCommand(short,command('return-items',{targetId:next.pickups[0].id,totalReturned:4}),at);
+ assert.equal(workspaceView(returned,'test',at).stock.find(s=>s.id==='s4').available,4);
+});
+
+test('oversized snapshots are rejected before storage',async()=>{
+ const {id}=await newDemo();
+ const w=await store.get(id);
+ w.activity[0].message='冬'.repeat(120000);
+ const adapter={...store,get:()=>w,put:()=>assert.fail('oversize write')};
+ const response=await action(id,command('collect',{targetId:'p4'}),adapter);
+ assert.equal(response.statusCode,409);
+});
+
+test('large UTF-8 workspace with revision metadata fits the marshalled document',async()=>{
+ const {marshall}=await import('@aws-sdk/util-dynamodb');
+ const {id,revise}=await sweaterRun();
+ const w=await store.get(id);
+ const next=applyCommand(w,revise,w.updatedAt,[randomUUID()]);
+ const [first,second]=next.pickups;
+ next.pickups=[];
+ next.stock=[];
+ next.requests=[];
+ const site={name:'冬'.repeat(80),area:'冬'.repeat(60),item:'Sweaters',quantity:999};
+ for(let i=0;i<60;i++){
+   next.stock.push({...site,id:randomUUID()});
+   next.requests.push({...site,id:randomUUID(),priority:'Normal',createdAt:w.updatedAt,neededBy:w.updatedAt});
+ }
+ for(let i=0;i<90;i++){
+   const changeId=randomUUID();
+   const previousId=randomUUID();
+   const source=next.requests[i%60];
+   for(const leg of [first,second]){
+     next.pickups.push({...leg,stockId:next.stock[i%60].id,requestId:leg===first?source.id:next.requests[(i+1)%60].id,
+       id:leg===first?changeId:randomUUID(),volunteer:'冬'.repeat(48),
+       revision:{...leg.revision,changeId,previousId,fromRequestId:source.id}});
+   }
+ }
+ next.activity=Array.from({length:60},()=>({...next.activity[0],id:randomUUID(),message:'冬'.repeat(260)}));
+ next.applied=Array.from({length:240},()=>randomUUID());
+ const item=marshall({id,version:next.version,workspace:next,expiresAt:1800000000});
+ // Typed JSON includes the document wrappers and field delimiters in addition to UTF-8 data.
+ assert.ok(Buffer.byteLength(JSON.stringify(item))<400*1024);
+ assert.ok(Buffer.byteLength(JSON.stringify(next))<350000);
+});
+
+test('fresh previews retain prior reservations, rank deadlines and isolate unrelated items',()=>{
+ const now='2026-01-01T12:00:00.000Z';
+ const demo=initialWorkspace('demo',now);
+ const held=applyCommand(demo,command('claim',{stockId:'s4',requestId:'n4',quantity:14,volunteer:'A',pickupBy:'2026-01-01T13:00:00.000Z'}),now);
+ const before=workspaceView(held,'test',now);
+ const projected=previewStock(before,'s4',12);
+ assert.deepEqual(projected.requests.filter(r=>r.item==='Sweaters').map(r=>[r.planned,r.reserved]),[[7,14],[15,0]]);
+ assert.deepEqual(projected.matches.filter(m=>m.stockId!=='s4'),before.matches.filter(m=>m.stockId!=='s4'));
+ held.requests.find(r=>r.id==='n5').neededBy='2026-01-01T14:00:00.000Z';
+ const later=workspaceView(held,'test','2026-01-01T14:30:00.000Z');
+ // A cross-area trip takes 35 minutes. The stock still fits at 14:20, but not at 14:30.
+ const feasible=workspaceView(held,'test','2026-01-01T14:20:00.000Z');
+ assert.equal(previewStock(feasible,'s4',1).requests.find(r=>r.id==='n4').planned,11);
+ assert.equal(previewStock(later,'s4',1).requests.find(r=>r.id==='n4').planned,0);
+});
