@@ -320,7 +320,7 @@ node scripts/package-checks.mjs
 sam deploy --guided
 ```
 
-The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 30-second timeout, gives it `GetItem` and `PutItem` on that table, adds Scan for the scheduled sweep only when private drives are enabled, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. The public demo defaults to creating only expiring workspaces, with a stack-owned seven-day log group and scoped logging permissions. Deployment requires an authenticated profile and approval. The [deployment review](docs/release/aws.md) records the exact resources and estimate. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
+The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 30-second timeout, gives it `GetItem` and `PutItem` on that table, adds Scan for the scheduled sweep and DeleteItem for live positions only when private drives are enabled, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. The public demo defaults to creating only expiring workspaces, with a stack-owned seven-day log group and scoped logging permissions. Deployment requires an authenticated profile and approval. The [deployment review](docs/release/aws.md) records the exact resources and estimate. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
 
 Inspect the change set before execution. Avoid destructive replacements. After authorization verify a private synthetic demo, race, revision and reload from a second browser at AppUrl. Confirm persistence using sanitized logs or an approved table read. Keep edit links and account details private. Cloud resources may incur charges. On a failed rollout inspect stack events and rollback status, retain the table, and review outstanding resources with the owner. Redeploy the last approved compatible build after reviewing its change set. Do not delete a live table.
 
@@ -462,3 +462,20 @@ WarmRoute helps student volunteers coordinate a winter drive when two people cla
 Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The organizer’s schedule and rules were checked on 19 December 2026 IST. The submission form is the source for the exact cutoff. See the [submission checks](docs/release/submission.md#submission-checks).
 
 OpenAI Codex assisted with implementation, review, tests and this handoff. The pre-existing dashboard artwork was generated using ImageGen. See [artwork credit](CREDITS.md) and [project credits](README.md#credits).
+
+## Live volunteer tracking and routing
+
+This section records the design for the live tracking feature (handoff task 2).
+
+| Concern | Decision |
+| --- | --- |
+| Opt in | A volunteer must tick an agreement and start sharing. The first stored fix records `consentAt`. Pause erases coordinates. Stop deletes the item. Denied browser permission shares nothing. |
+| Data kept | One latest fix per volunteer (`lat`, `lon` to five decimals, optional `accuracy`, `state`, `at`), in `loc:{drive}:{actor}`. No trail is written anywhere, including activity and logs. |
+| Why a separate item | Pings every 20 s would otherwise bump the workspace version and invalidate every plan and claim. The item uses its own conditional write. |
+| Reads | Coordinator: all volunteers with an active trip. Volunteer: own position only. Shelter, anonymous, cross-drive and demo callers: 403. The route only accepts GET and POST. |
+| Lifecycle | `clearEnded` runs after every committed change (API writes, read-time expiry and the sweep) and deletes the position of any volunteer left with no active trip. TTL of 15 minutes (`expiresAt`) is the backstop. `template.yaml` adds `dynamodb:DeleteItem` only for private drives. |
+| Stale | After 90 s a sharing record is flagged `stale` and estimates stop. After 15 min it reads as `off`. |
+| Routing | Road time via the OSRM demo service with an 8 s timeout, a straight-line fallback labelled as such, and a revised-route comparison when a proposal awaits the driver. Proposals now carry their legs (`keep`, `send`, `back`) so coordinators can estimate before the driver decides. Accepting still requires the driver. |
+| Map points for depots | Collection points accept an optional public area point like requests do. Seeded depots have one. |
+
+Known limits: browsers only report while the page is open and unlocked, the OSRM demo service has no SLA and no traffic, accuracy depends on the device, and consent is per drive session (a volunteer must tick the agreement again after the stored item expires or is deleted and the page is reloaded).

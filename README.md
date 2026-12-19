@@ -104,7 +104,7 @@ The Chrome checks run the built app at 360, 820 and 1280 pixels, print a tempora
 
 ## Architecture and AWS evidence
 
-The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permissions on its DynamoDB table. Private-drive mode adds Scan for scheduled expiry.
+The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permissions on its DynamoDB table. Private-drive mode adds Scan for scheduled expiry and DeleteItem to erase live positions.
 
 With SAM CLI installed, reproduce the local package check using
 
@@ -141,3 +141,16 @@ The design draws on work on [aid delivery priorities](https://doi.org/10.1111/po
 
 - OpenAI Codex assisted with research, implementation and verification. The built-in OpenAI ImageGen tool created the [hero artwork](public/winter-donations.webp) from the project prompt in [CREDITS.md](CREDITS.md).
 - Third-party libraries include React, Vite, ExtendDB, and the AWS SDK. Package versions are recorded in `package-lock.json`. Lucide supplies ISC-licensed icons, and Manrope is distributed under the SIL Open Font License.
+
+## Live volunteer tracking and route estimates
+
+Volunteers on a private drive can choose to share their live position while a trip is active (claimed, in transit or a return due). Public demo drives never accept or return a position.
+
+- **Consent.** Nothing is sent until the volunteer ticks the agreement under Dispatch › My trips and presses **Start sharing**. They can **Pause** (the stored coordinates are erased at once) or **Stop sharing** (the record is deleted) at any time. A browser that refuses location access shares nothing.
+- **Storage.** `POST /api/workspaces/{id}/location` keeps only the latest fix, rounded to five decimals, in its own table item `loc:{drive}:{volunteer}`. It is separate from the workspace document, so a ping never changes the drive version and never invalidates a plan. There is no history. The item is deleted when the volunteer stops, when the trip ends (delivery, release, expiry, cancellation or a return completing) and by a 15-minute DynamoDB TTL as a safety net.
+- **Who can read it.** `GET /api/workspaces/{id}/location` returns every active volunteer to coordinators and only the caller's own record to a volunteer. Shelters, other drives and unauthenticated callers receive 403. Only a volunteer who owns an active trip can post.
+- **Stale positions.** A position older than 90 seconds is flagged stale in the coordinator's **Live volunteers** panel and its arrival estimates pause. After 15 minutes it reads as not sharing.
+- **Routes.** Coordinators get a road-time estimate from the volunteer's position to the next stop (the collection point before pickup, the shelter in transit, the depot for a return) from the public OSRM service. When a shelter change leaves a revised route awaiting the driver, the panel also shows the revised route time. If OSRM is unreachable the estimate falls back to a labelled straight-line figure. No live traffic is included. Estimates need public area map points: edit a collection point or request and add a latitude and longitude (the form now accepts them for collection points too). The coordinator's browser sends the volunteer's latest coordinates and the stop coordinates to the third-party OSRM demo service to get a time, so tell volunteers this when they agree.
+- **Limits.** Position sharing needs the page to stay open and a secure origin (HTTPS or localhost). Location is approximate and only as fresh as the phone reports.
+
+`npm run test:browser` includes `scripts/tracking-checks.mjs` (consent, estimates, fallback, stale flag, pause, stop, denied permission and role limits). Server behaviour is covered by `server/tracking.test.mjs` and `server/routing.test.mjs`.

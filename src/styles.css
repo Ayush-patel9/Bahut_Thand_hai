@@ -381,3 +381,6 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .segmented button:focus-visible { outline:2px solid #8054ca; outline-offset:2px; }
 .incident-row .record-main > span { line-height:1.45; }
 @media(max-width:560px){ .records-toolbar { flex-wrap:wrap; } .segmented { width:100%; } }
+.share-location .confirm { display:flex; align-items:flex-start; gap:10px; line-height:1.55; padding:6px 0; }
+.stale-flag { color:#9a4a00; font-weight:700; }
+.live-trips .field-record > div, .live-trips .field-record > small { display:block; margin-top:4px; }

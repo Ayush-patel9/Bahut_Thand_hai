@@ -43,7 +43,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     workspace.mode = 'demo';
     for (const [area,quantity] of [['North',40],['East',20]]) {
       const item='Blankets';
-      workspace.stock.push({id:'lot-'+area,name:'Depot '+area,area,quantity,item,inspected:true});
+      workspace.stock.push({id:'lot-'+area,name:'Depot '+area,area,quantity,item,inspected:true,mapPoint:exampleAreas[area]});
       workspace.requests.push({id:'need-'+area,name:'Shelter '+area,area,quantity,item,mapPoint:exampleAreas[area],
         priority:'Urgent',verifiedAt:now,createdAt:now,neededBy:at(-180)});
     }
@@ -81,6 +81,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     if (r.item === 'Jackets') r.size = 'Adult M';
   }
   for (const row of workspace.stock) {
+    row.mapPoint = exampleAreas[row.area];
     row.inspected = true;
     if (row.item === 'Jackets') row.size='Adult M';
   }
@@ -401,8 +402,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         const p = findRow(next.pickups,command.targetId,'Pickup');
         if (command.sourceTotal !== findRow(next.requests,p.requestId,'Request').quantity)
           throw new DomainError('Save the shelter’s updated total first.',409);
-        const preview = reviseRun(structuredClone(next),revision,now,extraIds);
-        p.proposal = { ...revision, planVersion:next.version+1, preview };
+        const trial = structuredClone(next);
+        const preview = reviseRun(trial,revision,now,extraIds);
+        // Destinations of the proposed legs let coordinators estimate the revised route before the driver decides.
+        const legs = trial.pickups.filter(row => row.revision?.changeId === command.id)
+          .map(row => ({ requestId: row.requestId, stockId: row.stockId, leg: row.revision.leg, quantity: row.quantity }));
+        p.proposal = { ...revision, planVersion:next.version+1, preview, legs };
         message = 'Awaiting driver approval. ' + preview;
       }
       break;
@@ -411,7 +416,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
     case 'decline-plan': {
       const p = findRow(next.pickups,command.targetId,'Pickup');
       if (!p.proposal || p.proposal.id !== command.proposalId) throw new DomainError('Proposal changed.',409);
-      const {preview,...revision} = p.proposal;
+      const {preview,legs,...revision} = p.proposal;
       delete p.proposal;
       message = command.type === 'decline-plan' ? 'Proposal withdrawn. Items remain with the driver.'
         : reviseRun(next,{...revision,id:command.id},now,extraIds);
@@ -436,7 +441,10 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         quantity: quantity(command.quantity),
       };
       if (entry.item === 'Jackets') entry.size = choice(command.size, SIZES, 'Jacket size');
-      if (isStock) entry.inspected = command.inspected !== false;
+      if (isStock) {
+        entry.inspected = command.inspected !== false;
+        setMapPoint(entry,command.mapPoint);
+      }
       if (!isStock) {
         setMapPoint(entry,command.mapPoint);
         entry.verifiedAt = now;
@@ -464,6 +472,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       if (isStock) {
         if (amount < used) throw new DomainError('Stock is committed or delivered.',409);
         if (command.inspected === true) entry.inspected = true;
+        setMapPoint(entry,command.mapPoint);
       } else {
         if (amount < used && command.planVersion !== workspace.version)
           throw new DomainError('Review the current commitments before reducing demand.',409);

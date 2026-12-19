@@ -1,5 +1,6 @@
 import {expired} from './sweep.mjs';
 import {passkey} from './passkeys.mjs';
+import { clearEnded, readLocations, shareLocation } from './tracking.mjs';
 import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
@@ -8,7 +9,7 @@ export const MAX_BODY = 12_000;
 // Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
 const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -57,6 +58,10 @@ export async function api({ method, path, body = '', authorization, origin, expe
 
     if (actionPath==='/passkey' && method==='POST')
       return json(200,await passkey(store,id,authorization,origin,expected,parseBody(body)));
+    if (actionPath === '/location') {
+      if (!['GET', 'POST'].includes(method)) throw new DomainError('Method unavailable.', 405);
+      return json(200, await location(store, id, authorization, method === 'POST' ? parseBody(body) : null));
+    }
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
     const command = read ? null : parseBody(body);
@@ -72,6 +77,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       const current = expired(workspace,now);
       if (current !== workspace) {
         if (!await store.put(id,current,workspace.version)) continue;
+        await clearEnded(store,id,workspace,current);
         if (!read) continue;
       }
       if (read) return json(200,{workspace:view(current,member)});
@@ -94,6 +100,8 @@ export async function api({ method, path, body = '', authorization, origin, expe
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
       if (next === workspace || await store.put(id, next, workspace.version)) {
+        // A delivered, released or cancelled trip stops its location sharing in the same request.
+        if (next !== workspace) await clearEnded(store, id, workspace, next);
         return json(200, { workspace: view(next,member) });
       }
     }
@@ -103,4 +111,14 @@ export async function api({ method, path, body = '', authorization, origin, expe
     console.error('Workspace request failed:', error.name, error.message);
     return json(500, { error: 'WarmRoute could not reach its storage. Try again in a moment.' });
   }
+}
+
+// Live positions live outside the workspace document so a ping never changes its version or invalidates a plan.
+async function location(store, id, authorization, update) {
+  const workspace = await store.get(id);
+  if (!workspace) throw new DomainError('Workspace not found.', 404);
+  const member = identify(workspace, authorization);
+  const now = new Date().toISOString();
+  if (update) return shareLocation(store, id, workspace, member, update, now);
+  return readLocations(store, id, workspace, member, now);
 }
