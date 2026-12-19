@@ -6,7 +6,7 @@ The public judging stack is prepared for Mumbai. Read-only AWS verification foun
 
 ## Branch integration
 
-This handoff documents the shared judging demo at main commit afc6f81. For private roles, QR receipts, field tools, passkeys and the 60-blanket scenario, use the [current branch guide](README.md#run-a-private-drive). The default SAM configuration only creates expiring demos. Local private drives use separate role invitations.
+`main` now carries handoff tasks 1 to 6 and 8 in one linear history: receipt corrections and incidents, live tracking, notifications, directories, bulk imports, the stress suite, incident archiving and analytics with forecasting (branches `feature/delivery-corrections-incidents`, `feature/live-tracking-routing`, `feature/notifications`, `feature/stress-concurrency-tests`, `integration/tasks-1-2-3-8`, `feature/directories`, `feature/bulk-imports`, `fix/incident-archiving` and `feature/analytics-forecasting`). Task 7 (languages and accessibility) is next. The sections below this one up to the team handoff describe the shared judging demo as released at commit afc6f81. For private roles, QR receipts, field tools, passkeys and the 60-blanket scenario, use the [current branch guide](README.md#run-a-private-drive). The default SAM configuration only creates expiring demos. Local private drives use separate role invitations.
 
 ## Snapshot
 
@@ -437,7 +437,7 @@ If the next task changes claims, delivery, or return behavior, start with the do
 | `eadc656` | Deadline-aware planning, scarcity sharing, and missed-pickup recovery with backup claims |
 | `019b12c` | Actual received quantities, zero/short deliveries, cumulative physical returns, activity/CSV updates, and accounting tests |
 
-The release added atomic revisions, delivery UI, four-way item counts, detached stock projections, follow-up tasks and executable checks. See commits `a9a11dd`, `b40f8a5`, `d0afa19`, `e384e45`, `bfd55a0` and `224e510`. The starting commit is historical.
+The release added atomic revisions, delivery UI, four-way item counts, detached stock projections, follow-up tasks and executable checks. See commits `a9a11dd`, `b40f8a5`, `d0afa19`, `e384e45`, `bfd55a0` and `224e510`. The starting commit is historical. Later work for the handoff tasks is listed under [Branch integration](#branch-integration).
 
 ## Record the 24-sweater demo in 2 minutes 50 seconds
 
