@@ -111,3 +111,14 @@ With 20 active and 20 archived reports at maximum note length, plus every other 
 Analytics are computed per request and never stored, so they add no stored bytes beyond the new timestamps (`createdAt` and `loggedQuantity` on stock, `receivedAt` on pledges, `claimedAt`, `collectedAt`, `missedAt` and `expiredAt` on pickups). Those are modelled in `scripts/stress-capacity.mjs`. A fully loaded drive is about 313 KB with ordinary text, inside the 350,000-byte guard. Building the report for the four-week sample drive (about 60 pickups) takes a few milliseconds. The access matrix now also checks that only the drive's coordinator can read `/analytics` (volunteer, shelter, another drive's coordinator and anonymous callers get 403) and that a reversed date range is refused with 400, on both storage adapters.
 
 Open risk: the 180-pickup cap prunes the oldest released reservations first, so a long-running drive's expiry counts become a lower bound. The report says so in its notes.
+
+### Addendum: review of tasks 1 to 6 before task 7
+
+A full pass over the completed tasks found four defects, each now fixed with a regression test:
+
+- **Imports (task 5).** Impossible deadlines such as `31/02/2027 10:00`, `2027-02-29` or `25:00` were rolled forward by `Date.parse` into a different real date. They are now refused with the row number. Test: `impossible calendar dates and clock times are rejected…` in `server/records.test.mjs`.
+- **Reassignment (task 4).** Moving the pickup time during a reassignment left the old arrival estimate in place and did not check it against the shelter's deadline. The estimate now moves with the pickup time and a late arrival is refused. Test: `moving the pickup time on a reassignment…` in `server/directory.test.mjs`.
+- **Notifications (task 3).** Alert text showed raw UTC timestamps (`2026-12-21T12:30:00.000Z`). It now reads `21 Dec, 6:00 pm IST`. A volunteer whose access a coordinator had paused still received alerts and pushes on their device. Paused members are now skipped. Test: `change alerts write times in IST, and a paused member gets no alerts or pushes` in `server/notifications.test.mjs`.
+- **Build.** The main bundle was over Vite's 500 kB warning. React and Leaflet now ship as separate long-cached chunks (main bundle about 216 kB). The service worker picks them up from `index.html`, so offline loading is unchanged.
+
+All of `npm test` (112), `WARMROUTE_STORAGE=file npm test` (111 plus one DynamoDB-only skip), `npm run build`, `npm run package:aws`, `npm run stress:ci` (304 checks), `scripts/local-checks.mjs`, `scripts/local-replay.mjs` and `npm run test:browser` pass.
