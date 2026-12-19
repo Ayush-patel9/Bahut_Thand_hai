@@ -2,26 +2,7 @@ import { useRef, useState } from 'react';
 import { getJson, ledgerPath } from './client.mjs';
 import { t } from './i18n.mjs';
 import { ErrorMessage } from './ui.jsx';
-
-const TAPS = 25;
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// One claim, sent again with the same action ID when the answer was "busy" or never came. The server applies an
-// action ID once, so a resend can never promise a blanket twice.
-async function tap(id, body) {
-  for (let attempt = 0; attempt <= 6; attempt++) {
-    if (attempt) await wait(100 + Math.random() * 700);
-    let response;
-    try {
-      response = await fetch(`/api/workspaces/${id}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-    } catch { continue; }
-    const data = await response.json().catch(() => ({}));
-    if (response.ok) return 'yes';
-    if (response.status === 409 && !data.retry) return 'no';
-    if (![409, 429, 503, 500, 502, 504].includes(response.status)) return 'unsent';
-  }
-  return 'unsent';
-}
+import { TAPS, claimsFor, summarise, tap } from './storm.mjs';
 
 // 25 simulated volunteers, one browser, one fresh copy of the story: 25 claims for one blanket each, all in the same
 // moment, against 20 blankets. Only measured values are shown.
@@ -45,14 +26,12 @@ export function Storm() {
       const logged = drive.workspace.stock.find((lot) => lot.id === 'lot-blankets').quantity;
       const pickupBy = new Date(Date.now() + 30 * 60000).toISOString();
       const first = performance.now();
-      const answers = await Promise.all(Array.from({ length: TAPS }, (_, i) => tap(drive.id, {
-        id: crypto.randomUUID(), type: 'claim', stockId: 'lot-blankets', requestId: 'need-seva', quantity: 1, volunteer: `Volunteer ${i + 1}`, pickupBy,
-      }).then((answer) => { setMarks((old) => old.map((mark, index) => (index === i ? answer : mark))); return answer; })));
+      const answers = await Promise.all(claimsFor('lot-blankets', 'need-seva', pickupBy).map((claim, i) => tap(drive.id, claim)
+        .then((answer) => { setMarks((old) => old.map((mark, index) => (index === i ? answer : mark))); return answer; })));
       const ms = Math.round(performance.now() - first);
       const { ledger } = await getJson(ledgerPath(drive.id));
       const lot = ledger.tally.lots.find((entry) => entry.stockId === 'lot-blankets');
-      setResult({ id: drive.id, ms, logged, accepted: answers.filter((a) => a === 'yes').length, refused: answers.filter((a) => a === 'no').length,
-        unsent: answers.filter((a) => a === 'unsent').length, ok: ledger.tally.ok, counted: lot?.counted ?? 0,
+      setResult({ id: drive.id, ms, logged, ...summarise(answers), ok: ledger.tally.ok, counted: lot?.counted ?? 0,
         promised: Object.entries(lot?.holders ?? {}).filter(([account]) => account.startsWith('held:')).length });
     } catch (failure) {
       setError(failure.message);
