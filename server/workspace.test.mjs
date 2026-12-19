@@ -405,3 +405,48 @@ test('oversized snapshots are rejected before storage',async()=>{
  const response=await action(id,command('collect',{targetId:'p4'}),adapter);
  assert.equal(response.statusCode,409);
 });
+
+test('large UTF-8 workspace with revision metadata fits the marshalled document',async()=>{
+ const {marshall}=await import('@aws-sdk/util-dynamodb');
+ const {id,revise}=await sweaterRun();
+ const w=await store.get(id);
+ const next=applyCommand(w,revise,w.updatedAt,[randomUUID()]);
+ const [first,second]=next.pickups;
+ next.pickups=[];
+ next.stock=[];
+ next.requests=[];
+ const site={name:'冬'.repeat(80),area:'冬'.repeat(60),item:'Sweaters',quantity:999};
+ for(let i=0;i<60;i++){
+   next.stock.push({...site,id:randomUUID()});
+   next.requests.push({...site,id:randomUUID(),priority:'Normal',createdAt:w.updatedAt,neededBy:w.updatedAt});
+ }
+ for(let i=0;i<90;i++){
+   const changeId=randomUUID();
+   const previousId=randomUUID();
+   const source=next.requests[i%60];
+   for(const leg of [first,second]){
+     next.pickups.push({...leg,stockId:next.stock[i%60].id,requestId:leg===first?source.id:next.requests[(i+1)%60].id,
+       id:leg===first?changeId:randomUUID(),volunteer:'冬'.repeat(48),
+       revision:{...leg.revision,changeId,previousId,fromRequestId:source.id}});
+   }
+ }
+ next.activity=Array.from({length:60},()=>({...next.activity[0],id:randomUUID(),message:'冬'.repeat(260)}));
+ next.applied=Array.from({length:240},()=>randomUUID());
+ const item=marshall({id,version:next.version,workspace:next,expiresAt:1800000000});
+ // Typed JSON includes the document wrappers and field delimiters in addition to UTF-8 data.
+ assert.ok(Buffer.byteLength(JSON.stringify(item))<400*1024);
+ assert.ok(Buffer.byteLength(JSON.stringify(next))<350000);
+});
+
+test('fresh previews retain prior reservations, rank deadlines and isolate unrelated items',()=>{
+ const now='2026-01-01T12:00:00.000Z';
+ const demo=initialWorkspace('demo',now);
+ const held=applyCommand(demo,command('claim',{stockId:'s4',requestId:'n4',quantity:14,volunteer:'A',pickupBy:'2026-01-01T13:00:00.000Z'}),now);
+ const before=workspaceView(held,'test',now);
+ const projected=previewStock(before,'s4',12);
+ assert.deepEqual(projected.requests.filter(r=>r.item==='Sweaters').map(r=>[r.planned,r.reserved]),[[7,14],[15,0]]);
+ assert.deepEqual(projected.matches.filter(m=>m.stockId!=='s4'),before.matches.filter(m=>m.stockId!=='s4'));
+ held.requests.find(r=>r.id==='n5').neededBy='2026-01-01T14:00:00.000Z';
+ const later=workspaceView(held,'test','2026-01-01T14:30:00.000Z');
+ assert.equal(previewStock(later,'s4',1).requests.find(r=>r.id==='n4').planned,11);
+});

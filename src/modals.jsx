@@ -13,6 +13,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
   const action = entry ? 'edit' : 'add';
   const subject = isStock ? 'stock' : 'request';
   const name = isStock ? 'Collection point' : 'Shelter';
+  const [scheduleChanged,setScheduleChanged]=useState(false);
   const savedDeadline = entry?.neededBy ? localDateTime(entry.neededBy) : '';
   return (
     <Dialog title={`${entry ? 'Edit' : 'Add'} ${subject}`}
@@ -41,18 +42,18 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
             <input name="quantity" type="number" min={entry ? entry.quantity - (isStock ? entry.available : entry.remaining) : 1} max={999}
               required value={total} onChange={e=>setTotal(e.target.value)} placeholder="e.g. 24" autoFocus={Boolean(entry)} />
           </label>
-          {!isStock && <label>Priority<Select name="priority" aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
+          {!isStock && <label>Priority<Select name="priority" onChange={()=>setScheduleChanged(true)} aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </Select></label>}
         </div>
         {!isStock && <label>Needed by (optional)
-          <input name="neededBy" type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
+          <input name="neededBy" onChange={()=>setScheduleChanged(true)} type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
           <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
         </label>}
         {entry && !isStock && total!=='' && Number(total)<entry.quantity-entry.remaining && <div className="load">
           {entry.delivered} received · {entry.reserved} held. Choose one eligible load or resolve other commitments first. Save priority and deadline changes separately.
           {workspace.pickups.filter(p=>p.requestId===entry.id && p.status==='in_transit' && !p.revision && Number(total)>=entry.quantity-entry.remaining-p.quantity).map(p=>
-            <Button key={p.id} onClick={()=>open({kind:'revise',pickup:p,total,planVersion:modal.planVersion})}>Change delivery · {p.volunteer} · {p.quantity}</Button>)}
+            <Button key={p.id} disabled={scheduleChanged||busy} onClick={()=>open({kind:'revise',pickup:p,total,planVersion:modal.planVersion})}>Change delivery · {p.volunteer} · {p.quantity}</Button>)}
         </div>}
         {entry && <p className="form-hint">The total includes items that are already reserved or delivered.</p>}
         <ErrorMessage message={error} />

@@ -28,9 +28,10 @@ class ApiError extends Error {
 }
 
 async function request(path, body) {
+  const signal = AbortSignal.timeout(15000);
   const response = await fetch(path, body ? {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  } : undefined);
+    signal, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  } : {signal});
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.workspace) {
     throw new ApiError(data.error || 'WarmRoute could not connect. Try again in a moment.', response.status);
@@ -248,9 +249,18 @@ function App() {
     };
     await act(async () => {
       try {
+        if (command.type === 'revise-run' && !command.id) {
+          const latest = await refresh(session.id);
+          if (latest.version !== command.planVersion || timingKey(latest) !== modal.timing) {
+            throw new ApiError('Plan changed. Reopen the delivery to confirm current quantities.',409);
+          }
+        }
         if(command.id){
           const state=await refresh(session.id);
           if(saved(state))return finish(state);
+          if(command.type==='revise-run' && timingKey(state)!==modal.original.timing){
+            throw new ApiError('Plan changed. Review the pickup again.',409);
+          }
         }
         const result = await sendCommand(payload);
         finish(result.workspace);
@@ -258,7 +268,7 @@ function App() {
         if(!error.status || error.status>=500 || error.status===200){
           const state=await refresh(session.id).catch(()=>null);
           if(saved(state))return finish(state);
-          open({kind:'retry',payload,original:modal,success});
+          open({kind:'retry',payload,original:modal?.original??modal,success});
           return;
         }
         const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { alternateFor, applyCommand, workspaceView } from '../server/domain.mjs';
+import { draft, previewStock, totals } from './tasks.mjs';
+import { ITEMS, alternateFor, applyCommand, workspaceView } from '../server/domain.mjs';
 import { Button, Dialog, ErrorMessage, ScheduleTime } from './ui.jsx';
 
 export function CopyText({ text, label }) {
@@ -238,9 +239,6 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
     </Dialog>
   );
 }
-
-import { ITEMS } from '../server/domain.mjs';
-import { draft, previewStock, totals, units } from './tasks.mjs';
 
 export function Needs({ workspace, open, assign, inspect }) {
   return (

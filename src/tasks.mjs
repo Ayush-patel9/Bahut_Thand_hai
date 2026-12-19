@@ -45,7 +45,7 @@ export function nextTask(workspace, failed) {
     r.item === item &&
     (!r.neededBy ||
       r.neededBy <= workspace.checkedAt ||
-      Date.parse(r.neededBy) - Date.parse(workspace.checkedAt) > 60000);
+      Date.parse(r.neededBy) > (Math.floor(Date.parse(workspace.checkedAt) / 60000) + 1) * 60000);
   const pickup = workspace.pickups.find(
     (p) =>
       p.status === 'open' &&
