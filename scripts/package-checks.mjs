@@ -6,13 +6,13 @@ import { createWorkspaceTable } from './create-table.mjs';
 
 const database = await startLocalDatabase({ memory: true });
 try {
-  Object.assign(process.env, database.environment);
+  Object.assign(process.env, database.environment, { WARMROUTE_DEMO_ONLY: 'true' });
   await createWorkspaceTable();
   process.chdir(resolve('.aws-sam/build/WarmRouteFunction'));
   const { handler } = await import('../.aws-sam/build/WarmRouteFunction/server/lambda.mjs');
   const call = (rawPath, body) =>
     handler({
-      rawPath,
+      rawPath, headers: { 'content-type': 'application/json' },
       requestContext: { http: { method: body ? 'POST' : 'GET' } },
       ...(body && { body: Buffer.from(JSON.stringify(body)).toString('base64'), isBase64Encoded: true }),
     });
@@ -22,8 +22,12 @@ try {
   const asset = page.match(/src="(\/assets\/[^"]+.js)"/)[1];
   assert.match((await call(asset)).headers['content-type'], /javascript/);
   assert.equal((await call('/winter-donations.webp')).headers['content-type'], 'image/webp');
+  const nonJson = await handler({ rawPath: '/api/workspaces', requestContext: { http: { method: 'POST' } } });
+  assert.equal(nonJson.statusCode, 415);
+  assert.equal((await call('/api/workspaces', { mode: 'empty' })).statusCode, 403);
   const created = await call('/api/workspaces', { mode: 'demo' });
   assert.equal(created.statusCode, 201);
+  assert.equal(JSON.parse(created.body).workspace.allowBlank, false);
   assert.equal(created.headers['cache-control'], 'no-store');
   const path = '/api/workspaces/' + JSON.parse(created.body).id;
   const pickupBy = new Date(Date.now() + 1800000).toISOString();

@@ -19,12 +19,12 @@ try{
   server=spawn(process.execPath,['server/http.mjs'],{env:{...process.env,PORT:'0'},stdio:['ignore','pipe','inherit']});
   const [line]=await once(server.stdout,'data');
   const base=String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
-  const create=await fetch(base+'/api/workspaces',{method:'POST',body:JSON.stringify({mode:'empty'})});
+  const create=await fetch(base+'/api/workspaces',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'empty'})});
   const {id,key}=await create.json();
   const api=base+'/api/workspaces/'+id;
   const read=async token=>(await (await fetch(api,{headers:{authorization:'Bearer '+token}})).json()).workspace;
   const act=async(type,fields)=>{
-    const res=await fetch(api+'/actions',{method:'POST',headers:{authorization:'Bearer '+key},body:JSON.stringify({id:randomUUID(),type,...fields})});
+    const res=await fetch(api+'/actions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+key},body:JSON.stringify({id:randomUUID(),type,...fields})});
     assert.ok(res.ok,type);
   };
   const roles=[key],future=new Date(Date.now()+3*3600000).toISOString();

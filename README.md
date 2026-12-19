@@ -2,6 +2,8 @@
 
 A winter drive coordinator can see who has each bundle, what each shelter still needs, and where a volunteer can help. If a shelter calls after collection, the coordinator can split the load between the original shelter, one confirmed alternate and the collection point. Each receipt or physical return is recorded separately.
 
+The [submission packet](docs/release/submission.md) includes the exact 2:50 voiceover and shot list. The [release evidence](docs/release/evidence/README.md) covers the local rehearsal. The public AWS demo is pending account authentication and provisioning approval. See the [AWS deployment review](docs/release/aws.md).
+
 ## Start locally
 
 Use Node.js 22+ and npm. From the repository root in a POSIX shell run
@@ -12,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local app](http://localhost:5173/). The first visit creates a fictional Delhi NCR drive. **Share → New demo** resets the story in a new workspace. **Share → New blank workspace** starts with no records. Demo links grant editing access. New blank drives use role-specific links. Use aliases and keep beneficiary and contact details out of the demo. Keep the URL out of recordings.
+Open [the local app](http://localhost:5173/). The first visit creates a fictional Delhi NCR drive. **Share → New demo** resets the story in a new workspace. **Share → New blank workspace** starts with no records when private drives are enabled. The SAM template defaults to demo-only creation. Both demo presets expire in DynamoDB. Demo links grant editing access. New blank drives use role-specific links. Use aliases and keep beneficiary and contact details out of the demo. Keep the URL out of recordings.
 
 The development command starts local ExtendDB with persistent data in `.warmroute/workspaces.sqlite`. Stop with Ctrl-C and restart the same command to reopen the drive. For a single-process JSON store use `WARMROUTE_STORAGE=file npm run dev`. The built app runs with `npm run build` followed by `npm start` at [port 8787](http://127.0.0.1:8787/), using files by default. The stores are independent.
 
@@ -52,7 +54,7 @@ The other action counts separate stock ready for assignment, missed or reopened 
 
 - Travel is a synthetic estimate of 15 minutes within an area and 35 across areas. The first retained stop of a reroute is estimated at 15 minutes. Verify real opening hours, capacity and journey safety with the destination. This is a greedy planner.
 - After 24 hours requests need reconfirmation by editing and saving. The deadline KPI uses the current request totals and the deadline recorded at each receipt. Stale and undated lines are excluded. The metric does not measure people served.
-- Expiration uses the server clock on reads and writes, including the visible tab’s 15-second poll. Locally there is no background timer. The AWS template includes a one-minute EventBridge schedule to sweep overdue leases. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
+- Expiration uses the server clock on reads and writes, including the visible tab’s 15-second poll. Locally there is no background timer. The AWS template enables a one-minute EventBridge sweep only when private drives are enabled. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
 - The whole drive uses a single versioned item. Up to 60 entries per register, 180 retained pickup legs and a 350,000-byte JSON guard apply. IDs and events are retained within that bound. Retries return current state. Export regularly. Private invitations grant access to the bearer until passkey enrollment. There is no self-service account recovery. Older drives created without role links remain shared. Create a new private drive for the protected workflow.
 
 ## Replay the disruption
@@ -75,7 +77,7 @@ node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
 ```
 
-The file-backed suite passed 27 tests, including forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
+The suite covers forced concurrent reads and stale writes. The file adapter skips one DynamoDB-specific expiry check. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
 
 ```sh
 browser_tools=$(mktemp -d)
@@ -92,18 +94,18 @@ The Chrome checks run the built app at 360, 820 and 1280 pixels, print a tempora
 
 ## Architecture and AWS evidence
 
-The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem, PutItem and Scan permissions on its DynamoDB table.
+The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permissions on its DynamoDB table. Private-drive mode adds Scan for scheduled expiry.
 
 With SAM CLI installed, reproduce the local package check using
 
 ```sh
 npm run package:aws
-sam validate --region ap-south-1
+sam validate --lint --region ap-south-1
 sam build
 node scripts/package-checks.mjs
 ```
 
-SAM CLI 1.175.0 validated and built the template. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. Docker was unavailable for container invocation. Live cloud deployment requires separate account and target authorization. Follow the [deployment procedure](PROJECT_REPORT.md#aws-deployment-workflow) only after approval.
+SAM CLI 1.175.0 validated and built the template. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. The Docker-based SAM invocation remains unverified. The Mumbai judging stack is prepared with demo-only workspace creation, seven-day log retention and a scoped Lambda execution role. The profile scan found no AWS credentials. The [AWS deployment review](docs/release/aws.md) documents the sign-in, estimated costs, approval and verification steps.
 
 ## Short submission write-up
 

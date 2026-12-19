@@ -28,18 +28,25 @@ function parseBody(body) {
   return value;
 }
 
+export function requiresJson(method, contentType) {
+  return method === 'POST' && contentType?.split(';', 1)[0].trim().toLowerCase() !== 'application/json';
+}
+
 export async function api({ method, path, body = '', authorization, origin, expected }, store) {
+  const allowBlank = process.env.WARMROUTE_DEMO_ONLY !== 'true';
+  const view = (state,member) => ({...present(state,store.mode,member),allowBlank});
   try {
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
       if (!['demo','empty','replay'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
+      if (mode === 'empty' && !allowBlank) throw new DomainError('This server only creates demo workspaces.',403);
       const id = randomUUID();
       const workspace = initialWorkspace(mode);
       const key = mode === 'empty' ? randomUUID() : null;
       if (key) workspace.access = [{role:'coordinator',actor:randomUUID(),hash:digest(key)}];
       if (!await store.put(id, workspace)) throw new DomainError('Please try creating the workspace again.', 409);
-      return json(201, { id, key, workspace: present(workspace,store.mode,identify(workspace,'Bearer '+key)) });
+      return json(201, { id, key, workspace: view(workspace,identify(workspace,'Bearer '+key)) });
     }
 
     const match = WORKSPACE_ROUTE.exec(path);
@@ -63,7 +70,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
         if (!await store.put(id,current,workspace.version)) continue;
         if (!read) continue;
       }
-      if (read) return json(200,{workspace:present(current,store.mode,member)});
+      if (read) return json(200,{workspace:view(current,member)});
       authorize(current,member,command);
       const input = {...command,role:member.role,actor:member.actor};
       if (input.type === 'invite') {
@@ -83,7 +90,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
       if (next === workspace || await store.put(id, next, workspace.version)) {
-        return json(200, { workspace: present(next,store.mode,member) });
+        return json(200, { workspace: view(next,member) });
       }
     }
     throw new DomainError('Another update arrived first. Refresh and try again.', 409);

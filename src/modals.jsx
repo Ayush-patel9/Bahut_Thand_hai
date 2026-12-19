@@ -32,7 +32,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           if (neededBy === undefined) return;
           values.neededBy = neededBy;
         }
-        submit({ ...values, ...(isStock && {inspected:true}), ...(entry&&!isStock && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
+        submit({ ...values, ...(isStock && {inspected:true}), ...(entry && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
         {!entry && <>
@@ -175,6 +175,7 @@ export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, 
       {blockedCount>0 && <Offer workspace={workspace} open={open} modal={modal}/>}
       <form onSubmit={(event) => {
         event.preventDefault();
+        if (results || busy) return;
         const pickupBy = readLocalTime(event.currentTarget.elements.pickupBy);
         if (pickupBy) run(pickupBy);
       }}>
@@ -197,7 +198,7 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
   const [problem,setProblem]=useState('');
   const demo=workspace.member.role==='demo';
   return (
-    <Dialog title="Workspace access" description={demo?'Demo links allow everyone to edit. Create a blank workspace for private roles.':'Private drive. Keep your own link private. Each invite grants access to this drive.'} onClose={onClose} busy={busy}>
+    <Dialog title="Workspace access" description={demo && workspace.allowBlank===false?'This server creates shared demos only. Use fictional data.':demo?'Demo links allow everyone to edit. Create a blank workspace for private roles.':'Private drive. Keep your own link private. Each invite grants access to this drive.'} onClose={onClose} busy={busy}>
       {!demo && !workspace.member.passkey && <Passkey register id={url.split('workspace=')[1]}/>}
       {workspace.member.passkey && <p>Passkey enabled. Use this workspace URL to sign in again.</p>}
       {workspace.member.role==='coordinator' && <>
@@ -218,7 +219,7 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
         }}>{copied ? 'Copied' : 'Copy link'}</Button>
       </div>}
       <div className="workspace-actions">
-        <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>
+        {workspace.allowBlank!==false && <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>}
         <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>New demo</Button>
         <Button onClick={()=>create('replay')} disabled={busy}>60-blanket demo</Button>
       </div>

@@ -1,8 +1,12 @@
 # WarmRoute project handoff
 
-**Ready for a local recording · 19 December 2026 IST.** WarmRoute helps student drive coordinators handle two disruptions in one shared ledger. Two volunteers can compete for the same pickup, then the driver can redirect part of a collected load when the receiving shelter changes its request. In the rehearsed demo, the two browsers saw a single winning claim and the final recorded quantities were six sweaters at Seva and 18 at Asha.
+**Local release verified · 19 December 2026 IST.** Two independent browser sessions produced one winning claim and completed the revised 24-sweater delivery. Seva received six, Asha received 18, and Asha still needed two. A clean GitHub checkout ran through the documented setup with a fresh environment. The release candidate fixes stale stock forms, an incorrect Activity banner, and cloud demo expiry handling.
 
-Run `npm ci` and `npm run dev` with cloud storage variables unset. Open [localhost](http://localhost:5173/) and choose **Share → New demo**. The 18-test suite passed with each local adapter. Production Chrome, real HTTP and local SAM package checks passed. Docker container invocation and live cloud verification remain outstanding. This is a simulated drive.
+The public judging stack is prepared for Mumbai. Read-only AWS verification found no configured profile and STS returned `NoCredentialsError`. Account identification and approval of the verified account, resources and cost exposure still precede provisioning. See the [AWS review](docs/release/aws.md), [submission packet](docs/release/submission.md) and [screenshots with check summary](docs/release/evidence/README.md).
+
+## Branch integration
+
+This handoff documents the shared judging demo at main commit afc6f81. For private roles, QR receipts, field tools, passkeys and the 60-blanket scenario, use the [current branch guide](README.md#run-a-private-drive). The default SAM configuration only creates expiring demos. Local private drives use separate role invitations.
 
 ## Snapshot
 
@@ -14,7 +18,7 @@ Run `npm ci` and `npm run dev` with cloud storage variables unset. Open [localho
 | App package | `warmroute` v0.1.0, private npm package, JavaScript ES modules, Node.js 22+ |
 | Intended users | Coordinators and volunteers running a small winter donation drive, especially student-led groups |
 | Hackathon context | Winter Hacks “Blanket Run” challenge |
-| Handoff scope | Release on main, implementation through 224e510, starting from 019b12c. Documentation followed verification. |
+| Handoff scope | Release review covers the seven implementation commits from 019b12c through 5a20428 and the hardening changes in this checkout. |
 
 WarmRoute helps a drive turn donated stock into recorded shelter deliveries. Coordinators log stock and shelter needs, then use the suggested delivery plan to reserve specific quantities for pickup. Volunteers are represented by a name or alias entered during the claim. The workspace can recover a missed pickup, account for a short or failed delivery, and put physically returned items back into available inventory.
 
@@ -56,7 +60,7 @@ The supported items are **Blankets, Jackets, Sweaters, and Winter kits**. Reques
 
 ### Workspace sharing, refresh, and CSV
 
-The workspace ID is read from `#workspace=<uuid>` in the URL, with `localStorage['warmroute-workspace']` as a fallback. The browser saves the chosen ID to both after loading or creating a workspace. Sharing works between browsers that can reach the same server and storage. Anyone with the ID can read and edit that workspace. A new demo is offered if the stored workspace cannot be loaded.
+The workspace ID is read from `#workspace=<uuid>` in the URL, with `localStorage['warmroute-workspace']` as a fallback. The browser saves the chosen ID to both after loading or creating a workspace. Sharing works between browsers that can reach the same server and storage. Anyone with a demo ID can read and edit the demo. Private drives require a role credential. A new demo is offered if the stored workspace cannot be loaded.
 
 After a successful write the UI uses the returned workspace view. Other browsers refresh every 15 seconds while visible, on window focus, on becoming visible, or using the refresh button. The client ignores responses for a different active workspace and lower-version responses. Equal-version snapshots are compared using the server's `checkedAt` timestamp because deadline and missed-pickup flags can change without a write. Business views are in client state and the workspace fragment identifies only the workspace.
 
@@ -210,9 +214,9 @@ New stock, request, and first pickup IDs use the initiating action's UUID. Demo 
 | `deliver` | `targetId`, optional `received`, which defaults to the entire pickup quantity for older API callers. The UI submits an explicit quantity. |
 | `return-items` | `targetId`, `totalReturned` as a cumulative count at the original site |
 
-Workspace and action IDs are validated as lowercase v4 UUIDs. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs.
+Workspace and action IDs are validated as lowercase v4 UUIDs. HTTP POST requires application/json. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs.
 
-Errors are `{ error: "..." }` with 400 for invalid inputs, 404 for missing workspaces or referenced rows, 405 for unavailable methods on valid workspace routes, 409 for stale or conflicting actions and limits, and 413 for oversized requests. Unexpected errors produce a generic 500. API responses are marked `no-store`. Health describes configuration and does not read storage.
+Errors are `{ error: "..." }` with 400 for invalid inputs, 404 for missing workspaces or referenced rows, 405 for unavailable methods on valid workspace routes, 409 for stale or conflicting actions and limits, 413 for oversized requests, and 415 for unsupported content types. The hosted demo default returns 403 for a blank creation request. Unexpected errors produce a generic 500. API responses are marked `no-store`. Health describes configuration and does not read storage.
 
 ### Revision wire example
 
@@ -232,7 +236,7 @@ For the fixture's first driver's actual pickup UUID, use the current workspace v
 
 The first emitted leg uses the action UUID. The API allocates extra UUIDs once before its retry loop. Each leg carries the original batch, alias and historical cutoff. Its `revision` contains `changeId`, `previousId`, `fromRequestId`, `previousQuantity`, `previousTotal`, `revisedTotal`, `leg` (keep, send or back) and `at`. The browser groups by change ID. Only the original unsplit pickup is eligible. A retired parent command returns 409 even for implicit full delivery. Its ID is protected against reuse while referenced. Replaying a retained action ID returns the current view before validation.
 
-Normal request edits carry the opening `planVersion`. The server checks supplied versions and requires a matching version for requests referenced by revision legs, including the original request. Version or material timing changes invalidate the review. A replacement can prune the oldest released rows at the 180-row cap. Insufficient space fails the whole operation. The API also rejects a changed workspace whose UTF-8 JSON exceeds 350,000 bytes, leaving headroom for the DynamoDB wrapper. Keep the bounded activity and replay windows in mind when investigating a delayed response.
+Stock and request edit forms carry the opening `planVersion`. The server checks supplied versions and requires a matching version for requests referenced by revision legs, including the original request. Version or material timing changes invalidate the review. A replacement can prune the oldest released rows at the 180-row cap. Insufficient space fails the whole operation. The API also rejects a changed workspace whose UTF-8 JSON exceeds 350,000 bytes, leaving headroom for the DynamoDB wrapper. Keep the bounded activity and replay windows in mind when investigating a delayed response.
 
 ### One write per accepted change
 
@@ -273,18 +277,18 @@ flowchart LR
 
 ```sh
 npm run package:aws
-sam validate --region ap-south-1
+sam validate --lint --region ap-south-1
 sam build
 node scripts/package-checks.mjs
 # Only after separate authorization for a dedicated AWS account, stack and region
 sam deploy --guided
 ```
 
-The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 10-second timeout, gives it `GetItem` and `PutItem` on that table, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. A real deployment needs an AWS account/profile and the SAM CLI. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
+The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 30-second timeout, gives it `GetItem` and `PutItem` on that table, adds Scan for the scheduled sweep only when private drives are enabled, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. The public demo defaults to creating only expiring workspaces, with a stack-owned seven-day log group and scoped logging permissions. Deployment requires an authenticated profile and approval. The [deployment review](docs/release/aws.md) records the exact resources and estimate. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
 
 Inspect the change set before execution. Avoid destructive replacements. After authorization verify a private synthetic demo, race, revision and reload from a second browser at AppUrl. Confirm persistence using sanitized logs or an approved table read. Keep edit links and account details private. Cloud resources may incur charges. On a failed rollout inspect stack events and rollback status, retain the table, and review outstanding resources with the owner. Redeploy the last approved compatible build after reviewing its change set. Do not delete a live table.
 
-A successful DynamoDB write to a demo item sets its TTL timestamp to 14 days from that write. Read requests and action no-ops leave the expiration unchanged. Blank items have no TTL field. The table setting is in SAM, while the local table initialization script only creates the key schema and billing settings.
+A successful DynamoDB write to a demo item sets its TTL timestamp to 14 days from that write. Read requests and action no-ops leave the expiration unchanged. Expired items are hidden by the adapter, and the conditional write prevents a stale request from reviving an expired item. Blank items have no TTL field. The table setting is in SAM, while the local table initialization script only creates the key schema and billing settings.
 
 ### Runtime and presentation
 
@@ -344,15 +348,15 @@ Checks ran on 19 December 2026 IST on macOS with Node 24.4.1, npm 11.4.2, tempor
 | --- | --- |
 | `npm ci`, `npm run build`, `npm run package:aws` | Passed clean install, production Vite build and Lambda staging. |
 | `node scripts/warmroute-checks.mjs` | Reference only, 110,250 valid and 63,000 out-of-scope inputs passed. |
-| `npm test` | 18/18 passed, including synchronized reads with in-memory ExtendDB. |
-| `WARMROUTE_STORAGE=file npm test` | 18/18 passed using temporary file storage. |
+| `npm test` | 21/21 passed, including synchronized reads and expiry against in-memory ExtendDB. |
+| `WARMROUTE_STORAGE=file npm test` | 20 passed using temporary file storage. The DynamoDB expiry test skipped. |
 | `node scripts/local-checks.mjs` | Four HTTP scenarios per adapter passed on isolated ephemeral loopback ports. Covered replay and retired parent, 6/3/5 returns, full cancellation, competing revision and receipt. |
 | `node scripts/browser-checks.mjs` with Playwright module configured | Passed built Chrome journeys in isolated profiles at 360, 820 and 1280 px. Verified 14/10, preview 21/15, 200/409 independent claims, next-task choice, stale receipt and edit, 6/8/10, activity and CSV, copy fallback, limited-room return, zero receipt, no alternate, stale preview, lost response, failed fetch, jacket recovery, blank reload and switch during a write. |
-| `sam validate --region ap-south-1`, `sam build` | Basic template validation and local Node.js build passed. Build output under `.aws-sam/build/WarmRouteFunction`. |
+| `sam validate --lint --region ap-south-1`, `sam build` | Linted template validation and local Node.js build passed. Build output under `.aws-sam/build/WarmRouteFunction`. |
 | `node scripts/package-checks.mjs` | Passed direct invocation of SAM artifact with API Gateway event shapes, base64 bodies, JS and WebP, no-store, conditional race and readback on local ExtendDB. |
-| Container and cloud | Docker absent, so SAM local container invocation was unavailable. Live AWS deployment and verification lacked separate authorization. No cloud proof or public submission is claimed. |
+| Container and cloud | Docker absent, so SAM local container invocation was unavailable. AWS deployment is pending a working named profile, read-only account identification and explicit provisioning approval. Submission is pending. |
 
-The browser script prints the local evidence directory on each run, including desktop, mobile, tablet, preview, race, review, changed, receipts and draft PNGs. It keeps screenshots outside Git. The production arithmetic test independently compares the actual split function over the full reference range. Additional tests exercise revision-versus-receipt and revision-versus-revision races, stale IDs, duplicate sites, invalid values, pruning and capacity, oversize rejection, a large marshalled UTF-8 document, next-task selection and detached planner behavior. The original eight scenarios remain covered.
+The browser script prints the temporary evidence directory for each run. Selected sanitized images from the release rehearsal are in the [persistent evidence directory](docs/release/evidence/README.md). The production arithmetic test independently compares the actual split function over the full reference range. Additional tests exercise revision-versus-receipt and revision-versus-revision races, stale IDs, duplicate sites, invalid values, pruning and capacity, oversize rejection, a large marshalled UTF-8 document, next-task selection and detached planner behavior. The original eight scenarios remain covered.
 
 1. Urgent requests receive stock first with no overlapping promises.
 2. The earliest deadline takes priority, proportional sharing and locality allocation behave as expected, and coverage stays consistent through claims and deliveries.
@@ -365,13 +369,13 @@ The browser script prints the local evidence directory on each run, including de
 
 Concurrency tests synchronize the first two reads to force both writes to start from the same version. This exercises conditional-write behavior rather than relying on request timing alone.
 
-## Current scope and constraints for follow-up work
+## Shared-demo scope and constraints for follow-up work
 
 | Area | Current behavior and open boundary |
 | --- | --- |
-| Access and privacy | Workspace IDs are editable bearer links. There are no accounts, roles, per-volunteer authorization, invite approvals, or revocation controls. A volunteer alias is a label. The README asks users to keep beneficiary and contact details out of demo data. |
-| Workflow granularity | The plan is a set of stock-to-request suggestions. One original pickup uses one stock batch and may split once into up to two shelter legs and a return. Routing, maps, traffic, distance estimates, multi-stop optimization, and live vehicle locations are outside the current model. |
-| Reminder and recovery operations | Missed cutoffs are detected on reads. Reopening, freeing stock, takeover, and recording returns are user actions. There are no background tasks, automatic dispatch, push/SMS/email reminders, or volunteer availability schedules. |
+| Access and privacy | Public demo IDs are editable bearer links. Private drives use scoped roles and optional passkeys. A volunteer alias is a label. The README asks users to keep beneficiary and contact details out of demo data. |
+| Workflow granularity | The plan is a set of stock-to-request suggestions. One original pickup uses one stock batch and may split into up to two shelter legs and a return. Dispatch supports a separate six-stop route preview. It does not track drivers or live traffic. |
+| Reminder and recovery operations | Missed cutoffs are detected on reads. Reopening, freeing stock, takeover, and recording returns are user actions. Private drives also support automatic expiry and visible-tab browser alerts. |
 | Reconciliation | A recorded received count has no correction action. Returning stock is cumulative and tied to the original batch. Outstanding items have no write-off, loss disposition, transfer, or separate incident workflow. |
 | Record management | Create and constrained edits are implemented for stock and requests. The API has no delete, bulk import, configurable item taxonomy, shelter/volunteer directory, or workspace listing. The UI remembers one workspace ID at a time, and older links still identify their own workspaces. |
 | Persistence and scale | Each workspace is one bounded item, so all changes contend on one version and read/write the full workspace. The activity list is bounded, and old released pickups can be pruned once the pickup cap is reached. CSV is a snapshot of retained records. |
@@ -412,6 +416,6 @@ WarmRoute helps student volunteers coordinate a winter drive when two people cla
 
 ## Team handoff
 
-Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The schedule in the original documentation is historical context and was not independently checked during local engineering.
+Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The organizer’s schedule and rules were checked on 19 December 2026 IST. The submission form is the source for the exact cutoff. See the [submission checks](docs/release/submission.md#submission-checks).
 
 OpenAI Codex assisted with implementation, review, tests and this handoff. The pre-existing dashboard artwork was generated using ImageGen. See [artwork credit](CREDITS.md) and [project credits](README.md#credits).

@@ -299,7 +299,7 @@ function App() {
           open({kind:'retry',payload,original:modal?.original??modal,success});
           return;
         }
-        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);
+        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request','edit-stock'].includes(command.type);
         if (error.status === 409) {
           const fresh=await refresh(session.id).catch(()=>null);
           if(fresh && ['claim','claim-reopened'].includes(command.type)){

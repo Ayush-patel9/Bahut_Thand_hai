@@ -221,7 +221,7 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
   }
   return (
     <>
-      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
+      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Back to overview</Button></div>}
       <div className="view-heading">
         <div><h1>{info.title}</h1><p>{info.description}</p></div>
         {info.action
@@ -352,9 +352,7 @@ function ActivityRows({ entries }) {
 export function Activity({ workspace }) {
   return (
     <>
-      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
       <div className="view-heading"><div><h1>Activity</h1><p>Stock, request and pickup changes in this workspace.</p></div></div>
-      <Gap workspace={workspace} go={go}/>
       <section className="panel activity-panel" aria-label="Activity log"><ActivityRows entries={workspace.activity} /></section>
     </>
   );

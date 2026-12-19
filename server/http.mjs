@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { api, json, MAX_BODY } from './api.mjs';
+import { api, json, MAX_BODY, requiresJson } from './api.mjs';
 import { makeStore } from './store.mjs';
 import { staticResponse } from './static.mjs';
 
@@ -9,7 +9,9 @@ const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, 'http://localhost').pathname;
     let result;
-    if (path.startsWith('/api/')) {
+    if (path.startsWith('/api/') && requiresJson(request.method, request.headers['content-type'])) {
+      result = json(415, { error: 'Send the request as application/json.' });
+    } else if (path.startsWith('/api/')) {
       const chunks = [];
       let length = 0;
       for await (const chunk of request) {

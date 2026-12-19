@@ -374,7 +374,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const revised = !isStock && next.pickups.some(p => p.revision &&
         (p.requestId === entry.id || p.revision.fromRequestId === entry.id));
       if ((revised || command.planVersion !== undefined) && command.planVersion !== workspace.version) {
-        throw new DomainError('Request changed. Refresh and reopen the edit form.',409);
+        throw new DomainError('This edit is out of date. Refresh and reopen the edit form.', 409);
       }
       const used = (isStock ? metrics.stockUsed : metrics.requestUsed).get(entry.id) ?? 0;
       const amount = quantity(command.quantity, 0);
