@@ -1,8 +1,17 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
+// React and the map library change far less often than the app, so they ship as separate long-cached files.
+const vendor = (id) => {
+  if (!id.includes('node_modules')) return undefined;
+  if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+  if (/node_modules\/leaflet(\.heat)?\//.test(id)) return 'leaflet';
+  return undefined;
+};
+
 export default defineConfig({
   plugins: [react()],
+  build: { rollupOptions: { output: { manualChunks: vendor } } },
   server: {
     host: '127.0.0.1',
     port: 5173,
