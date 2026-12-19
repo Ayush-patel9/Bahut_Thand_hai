@@ -489,6 +489,12 @@ async function accessMatrix(run) {
   await expect('shelter cannot edit another shelter’s request', 403, action(a.shelter[0], 'edit-request', { targetId: otherRequest, quantity: 1, priority: 'Normal' }));
   await expect('shelter cannot confirm receipt of another shelter’s pickup (wrong code)', 403, action(a.shelter[0], 'deliver', { targetId: pickupId, received: 10, handoff: 'b'.repeat(12) }));
   await expect('nobody can fire the system expire action', 403, action(a.drive.key, 'expire', { targetId: pickupId }));
+  await expect('coordinator reads own analytics', 200, post(a.drive.key, {}, '/analytics'));
+  await expect('volunteer cannot read analytics', 403, post(va1, {}, '/analytics'));
+  await expect('shelter cannot read analytics', 403, post(a.shelter[0], {}, '/analytics'));
+  await expect('other drive coordinator cannot read analytics', 403, post(b.drive.key, {}, '/analytics'));
+  await expect('anonymous analytics refused', 403, a.drive.raw('POST', base + '/analytics', { body: {} }));
+  await expect('malformed analytics range 400', 400, post(a.drive.key, { from: '2026-12-10', to: '2026-12-01' }, '/analytics'));
   const shelterView = await a.drive.view(a.shelter[0]);
   run.check(shelterView.pickups.every((p) => !p.handoff), 'driver handoff codes are hidden from shelters');
   const otherDriver = await a.drive.view(va2);

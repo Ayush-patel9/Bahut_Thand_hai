@@ -4,10 +4,10 @@ import { InviteDialog, People, ReassignDialog, ShelterDialog, VolunteerDialog } 
 import { Passkey } from './Verify.jsx';
 import { SupplyDialog,RevisionDialog, Load } from './drive.jsx';
 import { Dialog, statusNames } from './ui.jsx';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowUpRight, Bell, Building2, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
+  ArrowUpRight, Bell, Building2, ChartColumn, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
   LayoutGrid, Link2, Menu, Package, Plus, ShieldAlert, Snowflake, Truck, Users, X,
 } from 'lucide-react';
 import '@fontsource-variable/manrope';
@@ -18,6 +18,8 @@ import { ImportDialog, ArchiveDialog, CatalogDialog } from './Records.jsx';
 import { rememberDrive, forgetDrive, knownDrives, canOpen } from './drives.mjs';
 import { Offer,ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
+// Charts and exports load only when a coordinator opens Analytics, keeping them out of the field app's first download.
+const Analytics = lazy(() => import('./Analytics.jsx'));
 
 const pages = [
   { id: 'overview', title: 'Overview', icon: LayoutGrid },
@@ -25,6 +27,7 @@ const pages = [
   { id: 'requests', title: 'Shelter requests', icon: Building2 },
   { id: 'pickups', title: 'Pickups', icon: Truck },
   { id: 'incidents', title: 'Incidents', icon: ShieldAlert },
+  { id: 'analytics', title: 'Analytics', icon: ChartColumn },
   { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
   { id: 'activity', title: 'Activity', icon: History },
   { id: 'people', title: 'People & shelters', icon: Users },
@@ -199,7 +202,7 @@ function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
         </button>
         <nav aria-label="Main navigation">
           <p>WORKSPACE</p>
-          {pages.filter(({ id }) => (id !== 'notifications' || (workspace && workspace.member.role !== 'demo')) && (id !== 'people' || workspace?.member.role === 'coordinator')).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
+          {pages.filter(({ id }) => (id !== 'notifications' || (workspace && workspace.member.role !== 'demo')) && (id !== 'people' || workspace?.member.role === 'coordinator') && (id !== 'analytics' || ['coordinator', 'demo'].includes(workspace?.member.role))).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
             aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{title}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread}</span>}</button>)}
         </nav>
         {workspace && <div className="sidebar-bottom">
@@ -234,6 +237,8 @@ function App() {
   const inFlight = useRef(false);
 
   const [focus,setFocus]=useState(null);
+  // The page to show once a newly created drive has loaded (the sample history opens on Analytics).
+  const landing = useRef(null);
   function go(id,selection=null) {
     setFocus(selection);
     setPage(id);
@@ -360,10 +365,11 @@ function App() {
       try {
         const result = await request('/api/workspaces', { mode });
         if(result.key) sessionStorage.setItem('access-'+result.id,result.key);
+        if (mode === 'history') landing.current = 'analytics';
         save(result.id, result.workspace);
         close();
-        go('overview');
-        setToast({ message: mode !== 'empty' ? 'New demo ready.' : 'Blank workspace created.' });
+        go(mode === 'history' ? 'analytics' : 'overview');
+        setToast({ message: mode === 'history' ? 'Sample history ready. Its figures are synthetic.' : mode !== 'empty' ? 'New demo ready.' : 'Blank workspace created.' });
       } catch (error) {
         if (session) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
@@ -394,7 +400,8 @@ function App() {
   useEffect(()=>{
     setModal(null);
     setToast(null);
-    setPage('overview');
+    setPage(landing.current ?? 'overview');
+    landing.current = null;
     setFocus(null);
   },[session?.id]);
   useEffect(()=>{
@@ -458,6 +465,9 @@ function App() {
               'Report moved to investigating.', false)}
             archive={(incident, archiving) => submit({ type: archiving ? 'archive-record' : 'restore-record', kind: 'incident', targetId: incident.id },
               archiving ? 'Report archived.' : 'Report restored.', false)} />}
+          {workspace && page === 'analytics' && ['coordinator', 'demo'].includes(workspace.member.role) && <Suspense fallback={<section className="panel loading-state" aria-live="polite"><h1>Analytics</h1><p>Loading charts…</p></section>}>
+            <Analytics key={session.id} workspace={workspace} id={session.id} create={create} busy={busy} />
+          </Suspense>}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
           {workspace && page === 'people' && workspace.directory?.volunteers && <People workspace={workspace} open={open} busy={busy} send={submit} />}
           {workspace && page === 'notifications' && centre.available && <Notifications centre={centre} go={go} />}

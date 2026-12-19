@@ -230,9 +230,10 @@ New stock, request, and first pickup IDs use the initiating action's UUID. Demo 
 | Method and path | Input | Success |
 | --- | --- | --- |
 | `GET /api/health` | None | 200 with `{ storage }`, reporting the configured adapter |
-| `POST /api/workspaces` | `{ mode: "demo" }` or `{ mode: "empty" }` | 201 with `{ id, workspace }` |
+| `POST /api/workspaces` | `{ mode }`: `demo`, `empty`, `replay` (60-blanket demo) or `history` (four-week synthetic sample) | 201 with `{ id, workspace }` |
 | `GET /api/workspaces/:id` | Workspace UUID | 200 with `{ workspace }` |
 | `POST /api/workspaces/:id/actions` | `{ id, type, ...fields }`; the body ID is the action UUID | 200 with the current `{ workspace }` |
+| `POST /api/workspaces/:id/analytics` | Coordinator or demo drive only. `{ from, to, item, shelter, locality, scenario, weather }`, all optional (see [Analytics and demand forecasting](#analytics-and-demand-forecasting)) | 200 with `{ analytics }`, computed from the ledger and never stored |
 
 | Action type | Fields after `id` and `type` |
 | --- | --- |
@@ -535,3 +536,24 @@ This section records the design for bulk imports and record management (handoff 
 | Verified | 15 server tests (valid, malformed, duplicate, repeated, oversized, over-capacity, near-storage-limit, permissions, archive rules, catalog, parsers) and a Chrome check that uploads a CSV and a real Excel file |
 
 Known limits: `.xls` (old Excel) is not read, the 60-active/120-total ceilings follow from the single stored document, an import cannot be undone as a batch (archive the entries instead), and a drive's switch list lives in one browser.
+
+## Analytics and demand forecasting
+
+This section records the design for analytics (handoff task 6).
+
+| Concern | Decision |
+| --- | --- |
+| Where it runs | `server/analytics.mjs` builds the report from the stored workspace on every request (`POST /api/workspaces/:id/analytics`). Nothing is stored, so figures cannot drift from receipts. The module is pure, so the browser exports and the tests use the same code. |
+| Who can see it | Coordinators of the drive and demo drives. Volunteers, shelters, signed-out callers and other drives get 403. The page is hidden from roles that cannot use it. |
+| New dated history | Stock entries (typed or imported) record `createdAt` and `loggedQuantity`. Accepted pledges record `receivedAt`. Pickups record `claimedAt`, `collectedAt`, `missedAt` (reopened after a missed pickup) and `expiredAt`. Deliveries already had `receipt.at`. Records from before this change are counted as undated and listed in the report notes. |
+| Observed metrics | Items donated, delivered and requested per day; shelter fulfilment; on-time delivery; median claim-to-collection and collection-to-delivery minutes; expired or missed reservations; volunteer load factor and completed trips; urgent, high and normal requests compared; shortages by locality. Each metric carries its window and calculation, shown under “How is this calculated?” and in both exports. |
+| Windows | Daily figures, timing, expiries and volunteers use the selected range (India time, at most 90 days, 14 by default). Fulfilment and the priority comparison use requests created in the range, delivered so far. Shortages and available stock are as of now. |
+| Estimates | Run-out: available stock ÷ items delivered per day in the range, given only when deliveries happened on 3 or more days. Forecast: mean items requested per day over the 28 days before today, ± one standard deviation, scaled by a weather scenario (mild ×0.85, typical ×1, cold wave ×1.3, severe ×1.6). It needs 7 days of history with demand on 3 days, otherwise it shows the reason. Estimates sit in a separate, hatched section labelled “Projection, not an observed result” and on a separate PDF page headed ESTIMATES. |
+| Weather | “Use forecast weather” fetches seven night minimums from Open-Meteo for the average of the drive's public area points, then picks each day's scenario (below 4 °C severe, 4–10 °C cold wave, 10–15 °C typical, above 15 °C mild). The server only receives the minimums. An outage shows a message and keeps the chosen scenario. |
+| Filters | Date presets (7, 14, 30, 90 days) or a custom range, item, shelter and locality. Donations are not tied to a shelter, so the shelter filter leaves them unchanged and the report says so. Malformed filters are refused with 400. |
+| Exports | CSV (UTF-8 with BOM, formula-safe cells) and PDF (A4, vector charts, dependency-free writer in `server/analytics-export.mjs`) are generated from the report on screen. Observed results and estimates are separate sections. |
+| Synthetic data | Demo drives and the four-week sample (`mode: "history"`, deterministic seed, titled “Sample history · synthetic data”) are flagged `synthetic`. The page, the CSV and every PDF page footer say the figures describe sample records, not field impact. |
+| Accessibility | Every chart has a text summary, a “Show table” view with totals, keyboard-reachable calculations and tables, an ordered legend, the validated reference palette (blue, orange) with direct labels for low-contrast hues, a hatched texture for estimates, and no animation under reduced motion. The layout holds at 360 pixels. |
+| Verified | `server/analytics.test.mjs` (totals and both exports against known receipts, including a receipt correction; empty and short histories; the forecast method and weather days; filters and refusal of bad filters; run-out arithmetic; sample-drive invariants; access by role and drive) and `scripts/analytics-checks.mjs` in Chrome (figures against the API, CSV and PDF downloads, filters, scenarios, mocked and failed weather, keyboard, 360 pixels, offline fallback, demo-to-sample flow and role scoping). |
+
+Known limits: the 180-pickup cap prunes the oldest released reservations, so long histories can undercount expiries; edits to a lot's total are not dated, so only the logged quantity and accepted pledges count as donations; the forecast is a moving average with scenario multipliers that are planning assumptions, not a trained model; and the PDF uses standard fonts, so text outside Latin-1 (for example Hindi or Bengali names) shows as “?” in the PDF while the CSV keeps it.

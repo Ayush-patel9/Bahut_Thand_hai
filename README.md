@@ -222,3 +222,19 @@ Coordinators (and anyone in a demo drive) get **Import**, **Export CSV** and **C
 - **Switching drives.** **Your drives** in the workspace dialog lists the drives this browser has opened. **Switch** reopens one without a link while this tab still holds its key; the server checks that key on every request, so switching never grants access. **Forget** removes the saved key. Coordinators can name a drive.
 
 Spreadsheets are read in the browser (`read-excel-file`, `write-excel-file`, loaded on demand); only plain row data reaches the server. Exported CSV files neutralise formula-like cells.
+
+## Analytics and demand forecasting
+
+Coordinators (and anyone on a demo drive) open **Analytics** for figures computed from the drive's own records:
+
+- **Observed results** for a chosen window (7, 14, 30 or 90 days, or custom dates in India time) and item, shelter or locality: items donated and delivered per day, shelter fulfilment, on-time delivery, claim-to-collection and collection-to-delivery times, expired or missed reservations, volunteer load factor, urgent versus normal requests and shortages by locality. Every figure has a “How is this calculated?” note and every chart has a table view.
+- **Estimates**, kept in a separate hatched section: when each item's stock may run out, and a seven-day demand forecast under a weather scenario or the Open-Meteo night-minimum forecast. With too little history the page says so instead of guessing.
+- **Export CSV** and **Export PDF** download exactly what is on screen. Observed results and estimates are separate sections.
+- A demo drive offers **Open a 4-week sample** (also under *Share → 4-week sample history*): a synthetic drive with dated history, labelled as sample data on screen and in every export. It is not field impact.
+
+```bash
+node --test server/analytics.test.mjs
+npm run build && node scripts/analytics-checks.mjs
+```
+
+See the [project report](PROJECT_REPORT.md#analytics-and-demand-forecasting) for each calculation, the API and the limits.

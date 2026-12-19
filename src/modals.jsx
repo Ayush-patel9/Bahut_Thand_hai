@@ -278,6 +278,7 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
         {workspace.allowBlank!==false && <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>}
         <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>New demo</Button>
         <Button onClick={()=>create('replay')} disabled={busy}>60-blanket demo</Button>
+        <Button onClick={()=>create('history')} disabled={busy}>4-week sample history</Button>
       </div>
       <ErrorMessage message={error} />
     </Dialog>
