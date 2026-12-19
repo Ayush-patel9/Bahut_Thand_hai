@@ -60,8 +60,9 @@ test(`a write that is saved but whose answer is lost applies once on retry · ${
   const drive = await newDrive();
   const change = lot('Lost answer');
   let dropped = 0;
-  const flaky = { ...store, async put(...args) {
-    const saved = await store.put(...args);
+  // Drives are saved through commit (the drive and its passbook line together), so the fault goes there.
+  const flaky = { ...store, async commit(...args) {
+    const saved = await store.commit(...args);
     if (saved && !dropped++) throw new Error('connection reset after commit');
     return saved;
   } };
@@ -79,9 +80,9 @@ test(`a write that fails before saving leaves no trace and applies once on retry
   const drive = await newDrive();
   const change = lot('Never saved');
   let failures = 0;
-  const flaky = { ...store, async put(...args) {
+  const flaky = { ...store, async commit(...args) {
     if (!failures++) throw new Error('connection reset before commit');
-    return store.put(...args);
+    return store.commit(...args);
   } };
   assert.equal((await send(drive, change, flaky)).statusCode, 500);
   assert.equal((await lots(drive)).length, 0);
@@ -93,15 +94,16 @@ test(`a write that fails before saving leaves no trace and applies once on retry
 test(`lost conditional writes are retried, and a persistent conflict changes nothing · ${store.mode}`, async () => {
   const drive = await newDrive();
   let losses = 3;
-  const contended = { ...store, async put(id, workspace, expected) { return losses-- > 0 ? false : store.put(id, workspace, expected); } };
+  const contended = { ...store, async commit(...args) { return losses-- > 0 ? false : store.commit(...args); } };
   const change = lot('After three conflicts');
   assert.equal((await send(drive, change, contended)).statusCode, 200);
   assert.equal((await lots(drive)).length, 1);
 
-  const always = { ...store, put: async () => false };
+  const always = { ...store, commit: async () => false };
   const refused = await send(drive, lot('Never wins'), always);
   assert.equal(refused.statusCode, 409);
   assert.match(JSON.parse(refused.body).error, /another update/i);
+  assert.equal(JSON.parse(refused.body).retry, true, 'a lost race is marked so the client can send it again');
   assert.equal((await lots(drive)).length, 1);
 });
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { applyCommand } from './domain.mjs';
 import { clearEnded } from './tracking.mjs';
 import { notify, remind } from './notifications.mjs';
+import { commitWorkspace } from './commit.mjs';
 
 export function expired(state,now){
   let next=state;
@@ -18,7 +19,7 @@ export async function sweep(store,now=new Date().toISOString()){
     if(!state)continue;
     const next=expired(state,now);
     let latest=state;
-    if(next!==state && await store.put(id,next,state.version)){
+    if(next!==state && await commitWorkspace(store,{id,before:state,after:next,action:{type:'expire'},actor:{role:'system',actor:'clock'},at:now})){
       released+=next.version-state.version;
       latest=next;
       await clearEnded(store,id,state,next);

@@ -1,5 +1,6 @@
 import { directoryCommand } from './directory.mjs';
 import { sampleWorkspace } from './sample.mjs';
+import { openWorkspace, storyWorkspace } from './story.mjs';
 import { ITEMS, SIZES, catalogView, itemsOf, sizedOf, sizesOf } from './catalog.mjs';
 import { archiveCommand, catalogCommand, importCommand, importPlan, MAX_ACTIVE_INCIDENTS, MAX_ACTIVE_RECORDS, MAX_TOTAL_INCIDENTS, MAX_TOTAL_RECORDS } from './records.mjs';
 export { ITEMS, SIZES };
@@ -43,6 +44,8 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
   };
   if (mode === 'empty') return workspace;
   if (mode === 'history') return sampleWorkspace(now);
+  if (mode === 'story') return storyWorkspace(now);
+  if (mode === 'own') return openWorkspace(now);
 
   if (mode === 'replay') {
     workspace.mode = 'demo';

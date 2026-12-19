@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DomainError, workspaceView } from './domain.mjs';
 import { directoryView } from './directory.mjs';
+import { holdersOf } from './ledger.mjs';
 
 export const digest = key => createHash('sha256').update(key).digest('hex');
 
@@ -23,6 +24,12 @@ export function present(state, storage, member) {
     (member.role==='shelter' && i.requestId===member.scope) ||
     (member.role==='volunteer' && (i.reportedBy.actor===member.actor || owners.get(i.pickupId)===member.actor)));
   if(!['coordinator','demo'].includes(member.role)) view.imports=[];
+  // Who holds every unit is worked out from the whole drive, before any role filtering, and only shown to the
+  // people who may see every run.
+  if(['coordinator','demo'].includes(member.role)) {
+    const holders=holdersOf(state);
+    view.stock=view.stock.map(lot=>({...lot,holders:holders.get(lot.id)??{}}));
+  }
   return {...view, member, directory: directoryView(state, view, member),
     usage: { bytes: Buffer.byteLength(JSON.stringify(state)), limit: 350000 }};
 }

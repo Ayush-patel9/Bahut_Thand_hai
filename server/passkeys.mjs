@@ -3,6 +3,7 @@ import {generateRegistrationOptions, generateAuthenticationOptions,
 import {randomUUID} from 'node:crypto';
 import {identify, digest} from './access.mjs';
 import {DomainError} from './domain.mjs';
+import {commitWorkspace} from './commit.mjs';
 
 const NONCE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -50,7 +51,8 @@ export async function passkey(store,id,authorization,origin,expected,body) {
   const key=randomUUID();
   account.hash=digest(key);
   account.until=Date.now()+12*3600000;
-  const version=state.version++;
-  if(!await store.put(id,state,version)) throw new DomainError('Drive updated. Retry sign-in.',409);
+  const before={...state,version:state.version};
+  state.version++;
+  if(!await commitWorkspace(store,{id,before,after:state,action:{type:'passkey-sign-in'},actor:{role:'system'}})) throw new DomainError('Drive updated. Retry sign-in.',409);
   return {key};
 }

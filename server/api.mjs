@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 import { changeNotifications, notify, readNotifications } from './notifications.mjs';
 import { analyticsReport, readFilters } from './analytics.mjs';
+import { commitWorkspace } from './commit.mjs';
+import { readPassbook } from './passbook.mjs';
 
 export const MAX_BODY = 12_000;
 // Only a bulk import may be larger: up to 200 spreadsheet rows.
@@ -13,7 +15,7 @@ export const MAX_IMPORT_BODY = 96_000;
 // Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
 const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location|\/notifications|\/analytics)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/location|\/notifications|\/analytics|\/ledger)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -46,13 +48,16 @@ export async function api({ method, path, body = '', authorization, origin, expe
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
-      if (!['demo','empty','replay','history'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
+      // story and own are demo drives (anyone with the link, expiring), so the public stack may create them too.
+      if (!['demo','empty','replay','history','story','own'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
       if (mode === 'empty' && !allowBlank) throw new DomainError('This server only creates demo workspaces.',403);
       const id = randomUUID();
       const workspace = initialWorkspace(mode);
       const key = mode === 'empty' ? randomUUID() : null;
       if (key) workspace.access = [{role:'coordinator',actor:randomUUID(),hash:digest(key)}];
-      if (!await store.put(id, workspace)) throw new DomainError('Please try creating the workspace again.', 409);
+      if (!await commitWorkspace(store, { id, before: null, after: workspace, action: { type: 'create' }, actor: { role: 'system' } })) {
+        throw new DomainError('Please try creating the workspace again.', 409);
+      }
       return json(201, { id, key, workspace: view(workspace,identify(workspace,'Bearer '+key)) });
     }
 
@@ -74,6 +79,12 @@ export async function api({ method, path, body = '', authorization, origin, expe
       return json(200, { notifications: method === 'GET'
         ? await readNotifications(store, id, state, member)
         : await changeNotifications(store, id, state, member, parseBody(body), new Date().toISOString()) });
+    }
+    if (actionPath === '/ledger') {
+      if (method !== 'GET') throw new DomainError('Method unavailable.', 405);
+      const state = await store.get(id);
+      if (!state) throw new DomainError('Workspace not found.', 404);
+      return json(200, { ledger: await readPassbook(store, id, state, identify(state, authorization)) });
     }
     if (actionPath === '/analytics') {
       // Filters travel in a JSON body because neither HTTP adapter forwards query strings.
@@ -106,7 +117,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       const now = new Date().toISOString();
       const current = expired(workspace,now);
       if (current !== workspace) {
-        if (!await store.put(id,current,workspace.version)) continue;
+        if (!await commitWorkspace(store, { id, before: workspace, after: current, action: { type: 'expire' }, actor: { role: 'system', actor: 'clock' }, at: now })) continue;
         await clearEnded(store,id,workspace,current);
         await notify(store, id, workspace, current, { type: 'expire', actor: 'clock' });
         if (!read) continue;
@@ -130,16 +141,19 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if (next !== workspace && Buffer.byteLength(JSON.stringify(next)) > 350000) {
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
-      if (next === workspace || await store.put(id, next, workspace.version)) {
+      if (next === workspace || await commitWorkspace(store, { id, before: workspace, after: next, action: command, actor: member, at: now })) {
         // A delivered, released or cancelled trip stops its location sharing in the same request.
         if (next !== workspace) await clearEnded(store, id, workspace, next);
         if (next !== workspace) await notify(store, id, workspace, next, { type: command.type, actor: member.actor });
         return json(200, { workspace: view(next,member) });
       }
     }
-    throw new DomainError('Another update arrived first. Refresh and try again.', 409);
+    // Every try lost to another writer: the change was not refused, so the client may send the same action again.
+    const busy = new DomainError('Another update arrived first. Refresh and try again.', 409);
+    busy.retry = true;
+    throw busy;
   } catch (error) {
-    if (error instanceof DomainError) return json(error.status, { error: error.message });
+    if (error instanceof DomainError) return json(error.status, { error: error.message, ...(error.retry && { retry: true }) });
     console.error('Workspace request failed:', error.name, error.message);
     return json(500, { error: 'WarmRoute could not reach its storage. Try again in a moment.' });
   }
