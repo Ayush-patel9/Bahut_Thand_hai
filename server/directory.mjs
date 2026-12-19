@@ -146,11 +146,17 @@ export function directoryCommand(next, command, now, tools) {
       const name = profile?.name ?? cleanText(command.volunteer, 'Volunteer name', 48);
       const reason = optionalText(tools, command.reason, 'Reason', 120);
       const pickupBy = command.pickupBy === undefined || command.pickupBy === null || command.pickupBy === '' ? null : readTime(command.pickupBy, 'pickup');
+      let eta = null;
       if (pickupBy) {
         if (pickup.status !== 'claimed') throw new DomainError('The pickup time can only change before collection.', 409);
         if (pickupBy <= now) throw new DomainError('Choose a pickup time in the future.');
         const request = next.requests.find((r) => r.id === pickup.requestId);
         if (request?.neededBy && request.neededBy > now && pickupBy >= request.neededBy) throw new DomainError('Choose a pickup time before the shelter needs the items.');
+        // The arrival estimate moves with the pickup time, keeping the same travel time.
+        const start = pickup.pickupBy ?? pickup.claimedAt;
+        const travel = pickup.eta && start ? Date.parse(pickup.eta) - Date.parse(start) : 0;
+        eta = new Date(Date.parse(pickupBy) + Math.max(0, travel)).toISOString();
+        if (request?.neededBy && eta > request.neededBy) throw new DomainError('With this pickup time the volunteer would arrive after the shelter’s deadline. Choose an earlier time.');
       }
       const history = pickup.assignments ??= [];
       history.push({ actor: pickup.owner, volunteer: pickup.volunteer, from: pickup.assignedAt ?? pickup.updatedAt ?? now, to: now, by: command.actor,
@@ -160,7 +166,7 @@ export function directoryCommand(next, command, now, tools) {
       pickup.volunteer = name;
       pickup.assignedAt = now;
       pickup.updatedAt = now;
-      if (pickupBy) { pickup.pickupBy = pickupBy; pickup.expiresAt = pickupBy; }
+      if (pickupBy) { pickup.pickupBy = pickupBy; pickup.expiresAt = pickupBy; pickup.eta = eta; }
       const request = next.requests.find((r) => r.id === pickup.requestId);
       return `Reassigned ${pickup.quantity} ${request?.item.toLowerCase() ?? 'items'} for ${request?.name ?? 'a shelter'} to ${name}.`;
     }

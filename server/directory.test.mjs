@@ -187,6 +187,31 @@ test('deactivating a volunteer keeps the reservation unique until it is reassign
   assert.equal(d.state().pickups[0].assignments.length, 2);
 });
 
+test('moving the pickup time on a reassignment moves the arrival estimate and keeps the shelter deadline', async () => {
+  const d = await drive();
+  const a = await d.volunteer('Ananya'), b = await d.volunteer('Bilal');
+  const row = await d.stock('North', 20);
+  await d.act(a.token, 'claim', row);
+  const before = d.state().pickups[0];
+  const travel = Date.parse(before.eta) - Date.parse(before.pickupBy);
+  assert.equal(travel, 15 * 60000, 'same locality takes 15 minutes');
+  const neededBy = d.state().requests[0].neededBy;
+
+  // Moving pickup so close to the deadline that the drive would arrive late is refused, and nothing changes.
+  const late = new Date(Date.parse(neededBy) - 5 * 60000).toISOString();
+  const refused = await d.send(d.key, 'reassign', { targetId: before.id, toActor: b.actor, pickupBy: late });
+  assert.equal(refused.status, 400);
+  assert.match(refused.error, /arrive after/);
+  assert.equal(d.state().pickups[0].owner, a.actor);
+
+  const later = new Date(Date.parse(before.pickupBy) + 60 * 60000).toISOString();
+  await d.act(d.key, 'reassign', { targetId: before.id, toActor: b.actor, pickupBy: later });
+  const after = d.state().pickups[0];
+  assert.deepEqual([after.pickupBy, after.expiresAt], [later, later]);
+  assert.equal(Date.parse(after.eta) - Date.parse(after.pickupBy), travel, 'the arrival estimate keeps the same travel time');
+  assert.ok(after.eta <= neededBy);
+});
+
 test('reissuing an invitation retires the old link and passkey', async () => {
   const d = await drive();
   const a = await d.volunteer('Ananya');
