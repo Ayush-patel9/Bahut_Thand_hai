@@ -9,7 +9,7 @@ import {
 import '@fontsource-variable/manrope';
 import './styles.css';
 import { Activity, Dashboard, Registry } from './views.jsx';
-import { ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
+import { Offer,ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
 
 const pages = [
@@ -251,7 +251,13 @@ function App() {
           return;
         }
         const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);
-        if (error.status === 409) await refresh(session.id).catch(() => {});
+        if (error.status === 409) {
+          const fresh=await refresh(session.id).catch(()=>null);
+          if(fresh && ['claim','claim-reopened'].includes(command.type)){
+            open({...modal,kind:'offer',reason:error.message});
+            return;
+          }
+        }
         if (stalePickup) close();
         if (inDialog && !stalePickup) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
@@ -278,8 +284,13 @@ function App() {
         setDialogError(results[0].message);
         return;
       }
-      await refresh(session.id).catch(() => {});
-      setRaceResults(results);
+      try {
+        await refresh(session.id);
+        setRaceResults(results);
+      } catch {
+        setDialogError('Refresh failed. Check Pickups before trying again.');
+        setRaceResults(results.map(r=>({...r,status:undefined})));
+      }
     });
   }
 
@@ -377,7 +388,7 @@ function App() {
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
-      {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
+      {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
       {workspace && modal?.kind==='retry' && <Dialog title="Delivery status uncertain" onClose={close} busy={busy}>
@@ -390,6 +401,9 @@ function App() {
       </Dialog>}
       {workspace && ['draft','preview'].includes(modal?.kind) && modal.planVersion===workspace.version &&
         <SupplyDialog workspace={workspace} modal={modal} onClose={close}/>}
+      {workspace && modal?.kind==='offer' && <Dialog title="Check the updated plan" description={modal.reason} onClose={close}>
+        <Offer workspace={workspace} modal={modal} open={open}/>
+      </Dialog>}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
     </>
   );

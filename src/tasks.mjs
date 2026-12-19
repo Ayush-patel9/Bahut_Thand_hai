@@ -28,3 +28,16 @@ export function previewStock(workspace,id,extra) {
   const stock=workspace.stock.map(s=>s===source?{...s,quantity:s.quantity+extra}:s);
   return workspaceView({...workspace,stock},workspace.storage,workspace.checkedAt);
 }
+
+export function nextTask(workspace,failed) {
+  const item=failed.match.request.item;
+  const eligible=r=>r.item===item && (!r.neededBy || r.neededBy<=workspace.checkedAt || Date.parse(r.neededBy)-Date.parse(workspace.checkedAt)>60000);
+  const pickup=workspace.pickups.find(p=>p.status==='open' && p.id!==failed.pickup?.id &&
+    eligible(workspace.requests.find(r=>r.id===p.requestId)));
+  const row=pickup??workspace.matches.find(m=>
+    (m.stockId!==failed.match.source.id || m.requestId!==failed.match.request.id) &&
+    eligible(workspace.requests.find(r=>r.id===m.requestId)));
+  if(!row)return null;
+  return {kind:'claim',pickup,planVersion:workspace.version,match:{...row,
+    source:workspace.stock.find(s=>s.id===row.stockId),request:workspace.requests.find(r=>r.id===row.requestId)}};
+}

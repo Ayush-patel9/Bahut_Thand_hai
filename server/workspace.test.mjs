@@ -328,3 +328,14 @@ test('supply tasks separate recovery and donations and preview uses a detached s
  assert.deepEqual(await store.get(id),before);
  assert.doesNotMatch(draft(workspace,'Sweaters'),/workspace|Aarav|Saket|Seva/);
 });
+
+import {nextTask} from '../src/tasks.mjs';
+
+test('next task prefers open takeovers and excludes the original match',()=>{
+ const view=workspaceView(initialWorkspace('demo'),'test');
+ const failed={match:{source:view.stock[3],request:view.requests.find(r=>r.id==='n4')}};
+ assert.equal(nextTask(view,failed).match.requestId,'n5');
+ const pickup={...view.pickups[0],stockId:'s4',requestId:'n5',status:'open'};
+ assert.equal(nextTask({...view,pickups:[pickup]},failed).pickup,pickup);
+ assert.equal(nextTask({...view,matches:[]},failed),null);
+});

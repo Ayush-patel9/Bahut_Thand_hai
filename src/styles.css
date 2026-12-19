@@ -311,3 +311,6 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
  .item-line { grid-template-columns:1fr 1fr; align-content:start; }
 }
 @media(max-width:560px) { .breakdown { grid-template-columns:1fr; } }
+.match-footer { flex-wrap:wrap; }
+.match-footer .select-wrap { max-width:100%; min-width:0; }
+.match-footer select { max-width:100%; text-overflow:ellipsis; }

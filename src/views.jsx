@@ -106,7 +106,8 @@ function Matches({ workspace, open,filter,setFilter }) {
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = workspace.matches.map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
     .filter((match) => filter === 'All items' || match.request.item === filter);
-  const raceMatch = rows[0];
+  const [raceId,setRaceId]=useState("");
+  const raceMatch=rows.find(r=>r.stockId+"-"+r.requestId===raceId)??rows[0];
   const openMatch = (kind, match) => open({ kind, match, planVersion: workspace.version });
 
   return (
@@ -142,6 +143,9 @@ function Matches({ workspace, open,filter,setFilter }) {
       {workspace.mode === 'demo' && raceMatch && (
         <footer className="match-footer">
           <span><FlaskConical size={16} aria-hidden="true" /> Two volunteers, one bundle</span>
+          {rows.length>1 && <Select aria-label="Race for pickup" value={raceMatch.stockId+'-'+raceMatch.requestId} onChange={e=>setRaceId(e.target.value)}>
+            {rows.map(r=><option key={r.stockId+'-'+r.requestId} value={r.stockId+'-'+r.requestId}>{r.quantity} · {r.request.name} · {r.source.name}</option>)}
+          </Select>}
           <TextButton onClick={() => openMatch('race', raceMatch)}>Try two volunteers</TextButton>
         </footer>
       )}

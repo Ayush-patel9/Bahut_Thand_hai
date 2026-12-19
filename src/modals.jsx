@@ -1,3 +1,4 @@
+import {nextTask} from './tasks.mjs';
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clipboard, FlaskConical, PackagePlus, ShieldCheck, XCircle } from 'lucide-react';
 import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, ScheduleTime, Select } from './ui.jsx';
@@ -138,7 +139,7 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
   );
 }
 
-export function RaceDialog({ modal, onClose, run, busy, results, onPickups, error }) {
+export function RaceDialog({ workspace,open,modal, onClose, run, busy, results, onPickups, error }) {
   const outcomes = results || [];
   const winnerCount = outcomes.filter((entry) => entry.success).length;
   const blockedCount = outcomes.filter((entry) => entry.status === 409).length;
@@ -162,6 +163,7 @@ export function RaceDialog({ modal, onClose, run, busy, results, onPickups, erro
         <div><strong>{winnerCount === 1 && blockedCount === 1 ? 'One reservation, zero double bookings.' : 'Both requests finished.'}</strong>
           <p>{winnerCount === 1 && blockedCount === 1 ? 'Only the first volunteer was assigned the pickup.' : 'Check the updated pickup list before trying again.'}</p></div>
       </div>}
+      {blockedCount>0 && <Offer workspace={workspace} open={open} modal={modal}/>}
       <form onSubmit={(event) => {
         event.preventDefault();
         const pickupBy = readLocalTime(event.currentTarget.elements.pickupBy);
@@ -197,4 +199,15 @@ export function WorkspaceDialog({ url, onClose, create, busy, error }) {
       <ErrorMessage message={error} />
     </Dialog>
   );
+}
+
+export function Offer({workspace,open,modal}){
+ const task=nextTask(workspace,modal);
+ if(!task)return <p className="delta">No other pickup for this item right now.</p>;
+ return <div className="load">
+   <strong>Another pickup is available</strong>
+   <MatchSummary match={task.match}/>
+   <p className="delta">Choose a future pickup before any upcoming deadline.</p>
+   <Button onClick={()=>open(task)}>Review next pickup</Button>
+ </div>
 }
