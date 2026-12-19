@@ -17,7 +17,7 @@ const server = createServer(async (request, response) => {
         if (length <= MAX_BODY) chunks.push(chunk);
       }
       result = length <= MAX_BODY
-        ? await api({ method: request.method, path, body: Buffer.concat(chunks).toString() }, store)
+        ? await api({ authorization: request.headers.authorization, method: request.method, path, body: Buffer.concat(chunks).toString() }, store)
         : json(413, { error: 'This request is too large.' });
     } else {
       result = await staticResponse(path, request.method);

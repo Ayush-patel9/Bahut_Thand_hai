@@ -28,9 +28,12 @@ class ApiError extends Error {
 }
 
 async function request(path, body) {
-  const response = await fetch(path, body ? {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  } : undefined);
+  const id = path.split('/')[3];
+  const key = id && sessionStorage.getItem('access-'+id);
+  const response = await fetch(path, {
+    headers: {'content-type':'application/json', ...(key && {authorization:'Bearer '+key})},
+    ...(body && {method:'POST',body:JSON.stringify(body)}),
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.workspace) {
     throw new ApiError(data.error || 'WarmRoute could not connect. Try again in a moment.', response.status);
@@ -59,6 +62,8 @@ function useWorkspace() {
     try {
       const id = currentId();
       if (id) {
+        const key = new URLSearchParams(location.hash.slice(1)).get('key');
+        if (key) sessionStorage.setItem('access-'+id,key);
         const { workspace } = await request(workspacePath(id));
         if(current===generation.current)save(id, workspace);
       } else {
@@ -124,7 +129,7 @@ function exportCsv(workspace) {
   const requests = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = [
     ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)',
-      'Received by shelter', 'Returned to collection point', 'Still to account for','Pickup ID','Change ID','Previous pickup ID','Original request ID','Leg','Display status'],
+      'Received by shelter', 'Returned to collection point', 'Still to account for','Pickup ID','Change ID','Previous pickup ID','Original request ID','Leg','Display status','Jacket size','Receipt ID','Confirmed by shelter','Estimated arrival','Root pickup','Inspection result'],
     ...workspace.pickups.map((pickup) => {
       const destination = requests.get(pickup.requestId);
       const rev=pickup.revision;
@@ -132,7 +137,7 @@ function exportCsv(workspace) {
       const label=pickup.received<pickup.quantity ? pickup.received===0?'None received':'Partly delivered':statusNames[pickup.missed?'missed':pickup.status];
       return [pickup.status === 'open' ? '' : pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name,
         back?"":destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, back?"":destination.neededBy,
-        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted,pickup.id,rev?.changeId,rev?.previousId,rev?.fromRequestId,rev?.leg,label];
+        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted,pickup.id,rev?.changeId,rev?.previousId,rev?.fromRequestId,rev?.leg,label,destination.size,pickup.receipt?.id,pickup.receipt?.verified,pickup.eta,rev?.rootId || pickup.id,pickup.receipt?.condition];
     }),
   ];
   const address = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -156,7 +161,7 @@ function Sidebar({ page, go, session, open, mobile, setMobile }) {
         <div className="sidebar-top"><Brand /><button className="icon-button mobile-close" type="button" aria-label="Close navigation" onClick={() => setMobile(false)}><X size={20} /></button></div>
         <button className="workspace-picker" type="button" disabled={!workspace} onClick={() => open({ kind: 'workspace' })}>
           <IconBox icon={Snowflake} size={17} />
-          <span><strong>Winter relief</strong><small>{workspace?.mode === 'empty' ? 'Shared workspace' : 'Demo workspace'}</small></span>
+          <span><strong>Winter relief</strong><small>{workspace?.mode === 'empty' ? workspace.member.role : 'Demo workspace'}</small></span>
           <ChevronDown size={15} aria-hidden="true" />
         </button>
         <nav aria-label="Main navigation">
@@ -224,10 +229,10 @@ function App() {
   }
 
   async function submit(command, success, inDialog = true) {
-    const payload={id:crypto.randomUUID(),...command};
+    const payload={id:crypto.randomUUID(),planVersion:modal?.planVersion ?? session.workspace.version,...command};
     const finish=state=>{
       update(session.id,state);
-      if(command.type==='revise-run'){
+      if(state.pickups.some(p=>p.revision?.changeId===payload.id)){
         go('pickups');
         open({kind:'handoff',changeId:payload.id});
       } else if(inDialog) close();
@@ -242,7 +247,7 @@ function App() {
         const result = await sendCommand(payload);
         finish(result.workspace);
       } catch (error) {
-        if(command.type==='revise-run' && (!error.status || error.status>=500)){
+        if(!error.status || error.status>=500){
           const state=await refresh(session.id).catch(()=>null);
           if(state?.pickups.some(p=>p.revision?.changeId===payload.id))return finish(state);
           open({kind:'retry',payload});
@@ -285,10 +290,11 @@ function App() {
     return act(async () => {
       try {
         const result = await request('/api/workspaces', { mode });
+        if(result.key) sessionStorage.setItem('access-'+result.id,result.key);
         save(result.id, result.workspace);
         close();
         go('overview');
-        setToast({ message: mode === 'demo' ? 'New demo ready.' : 'Blank workspace created.' });
+        setToast({ message: mode !== 'empty' ? 'New demo ready.' : 'Blank workspace created.' });
       } catch (error) {
         if (session) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
@@ -344,13 +350,13 @@ function App() {
             {workspace.mode === 'demo' && <span className="demo-badge"><i /> Demo data</span>}
             <Button aria-label="Refresh workspace" onClick={()=>refresh(session.id).catch(e=>setToast({message:e.message,error:true}))}>↻</Button>
             <Button className="share-button"  icon={Link2} onClick={() => open({ kind: 'workspace' })}>Share</Button>
-            <div className="new-menu" ref={menuRef}>
+            {['demo','coordinator'].includes(workspace.member.role) && <div className="new-menu" ref={menuRef}>
               <Button icon={Plus} variant="primary" aria-expanded={menu} onClick={() => setMenu(!menu)}>New entry<ChevronDown size={14} aria-hidden="true" /></Button>
               {menu && <div className="dropdown">
                 <button type="button" onClick={() => open({ kind: 'stock' })}><Package size={17} /> Log donation stock</button>
                 <button type="button" onClick={() => open({ kind: 'request' })}><ClipboardList size={17} /> Add shelter request</button>
               </div>}
-            </div>
+            </div>}
           </div>}
         </header>
         <main id="main-content" className="content" tabIndex={-1}>
@@ -363,7 +369,8 @@ function App() {
           {workspace && page === 'overview' && <Dashboard workspace={workspace} go={go} open={open} />}
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
             <Registry key={page} type={page} workspace={workspace} go={go} open={open} busy={busy}
-              perform={(type, pickup) => submit({ type, targetId: pickup.id }, {
+              perform={(type, pickup) => submit({ type, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
+                'accept-plan':'Route approved.', 'decline-plan':'Proposal withdrawn. Load stays with driver.',
                 release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.',
                 reopen: 'Pickup reopened. The items are still set aside for the shelter.', 'free-items': 'Items returned to available stock.',
               }[type], false)}
@@ -376,11 +383,16 @@ function App() {
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
-      {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'workspace' && <WorkspaceDialog workspace={workspace} invite={async(inviteRole,scope)=>{
+        const key=crypto.randomUUID();
+        const result=await sendCommand({type:'invite',inviteRole,scope,key});
+        update(session.id,result.workspace);
+        return location.href+'&key='+key;
+      }} url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
-      {workspace && modal?.kind==='retry' && <Dialog title="Delivery status uncertain" onClose={close} busy={busy}>
-        <p>Check the saved delivery before retrying the same change.</p>
-        <Button disabled={busy} onClick={()=>submit(modal.payload,'Delivery reconciled.')}>Check and retry</Button>
+      {workspace && modal?.kind==='retry' && <Dialog title="Update not confirmed" onClose={close} busy={busy}>
+        <p>Retry with the same action ID to avoid recording the change twice.</p>
+        <Button disabled={busy} onClick={()=>submit(modal.payload,'Update reconciled.')}>Check and retry</Button>
       </Dialog>}
       {workspace && modal?.kind==='handoff' && <Dialog title="Delivery changed" onClose={close}>
         <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===modal.changeId)} copy/>

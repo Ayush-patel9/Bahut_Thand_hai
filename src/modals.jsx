@@ -1,3 +1,4 @@
+import { SIZES,travelMinutes } from '../server/domain.mjs';
 import { useState } from 'react';
 import { ArrowRight, CheckCircle2, Clipboard, FlaskConical, PackagePlus, ShieldCheck, XCircle } from 'lucide-react';
 import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, ScheduleTime, Select } from './ui.jsx';
@@ -9,6 +10,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
   const { entry, kind } = modal;
   const [total,setTotal]=useState(entry?.quantity??'');
   const isStock = kind === 'stock';
+  const [item,setItem]=useState(entry?.item || 'Blankets');
   const action = entry ? 'edit' : 'add';
   const subject = isStock ? 'stock' : 'request';
   const name = isStock ? 'Collection point' : 'Shelter';
@@ -27,7 +29,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           if (neededBy === undefined) return;
           values.neededBy = neededBy;
         }
-        submit({ ...values, ...(entry&&!isStock && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
+        submit({ ...values, ...(isStock && {inspected:true}), ...(entry&&!isStock && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
         {!entry && <>
@@ -35,23 +37,23 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           <label>Locality<input name="area" required maxLength={60} placeholder="e.g. Civil Lines" /></label>
         </>}
         <div className="form-grid">
-          {!entry && <label>Item<Select name="item" aria-label="Item">{items.map((item) => <option key={item}>{item}</option>)}</Select></label>}
+          {!entry && <label>Item<Select name="item" onChange={e=>setItem(e.target.value)} aria-label="Item">{items.map((item) => <option key={item}>{item}</option>)}</Select></label>}
           <label>{entry ? isStock ? 'Total received' : 'Total requested' : 'Quantity'}
-            <input name="quantity" type="number" min={entry ? entry.quantity - (isStock ? entry.available : entry.remaining) : 1} max={999}
+            <input name="quantity" type="number" min={entry ? (isStock ? entry.quantity-entry.available : 0) : 1} max={999}
               required value={total} onChange={e=>setTotal(e.target.value)} placeholder="e.g. 24" autoFocus={Boolean(entry)} />
           </label>
           {!isStock && <label>Priority<Select name="priority" aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
           </Select></label>}
         </div>
+        {!entry && item==='Jackets' && <label>Required size<Select name="size" required defaultValue=""><option value="" disabled>Select size</option>{SIZES.map(size=><option key={size}>{size}</option>)}</Select></label>}
+        {isStock && <label className="confirm"><input type="checkbox" required/>I inspected this lot and counted only clean, usable items.</label>}
         {!isStock && <label>Needed by (optional)
           <input name="neededBy" type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
           <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
         </label>}
         {entry && !isStock && total!=='' && Number(total)<entry.quantity-entry.remaining && <div className="load">
-          {entry.delivered} received · {entry.reserved} held. Choose one eligible load or resolve other commitments first. Save priority and deadline changes separately.
-          {workspace.pickups.filter(p=>p.requestId===entry.id && p.status==='in_transit' && !p.revision && Number(total)>=entry.quantity-entry.remaining-p.quantity).map(p=>
-            <Button key={p.id} onClick={()=>open({kind:'revise',pickup:p,total,planVersion:modal.planVersion})}>Change delivery · {p.volunteer} · {p.quantity}</Button>)}
+          {entry.delivered} received · {entry.reserved} held. Saving releases unused holds. Items already collected stay with the driver for review in Pickups. Past receipts remain recorded.
         </div>}
         {entry && <p className="form-hint">The total includes items that are already reserved or delivered.</p>}
         <ErrorMessage message={error} />
@@ -76,7 +78,7 @@ function MatchSummary({ match }) {
 function PickupTimeField() {
   return <label>Pick up by
     <input name="pickupBy" type="datetime-local" required aria-describedby="pickup-time-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
-    <span className="form-hint" id="pickup-time-hint">Use your local time. A missed pickup can be reopened.</span>
+    <span className="form-hint" id="pickup-time-hint">Private drives release uncollected items at this time. Confirm collection online before leaving.</span>
   </label>;
 }
 
@@ -90,7 +92,7 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
         const form = event.currentTarget;
         const pickupBy = readLocalTime(form.elements.pickupBy);
         if (!pickupBy) return;
-        const details = { volunteer: form.elements.volunteer.value, pickupBy };
+        const details = { capacity:Number(form.elements.capacity.value), volunteer: form.elements.volunteer.value, pickupBy };
         const command = pickup
           ? { type: 'claim-reopened', targetId: pickup.id, ...details }
           : { type: 'claim', stockId: match.stockId, requestId: match.requestId, planVersion, quantity: Number(form.elements.quantity.value), ...details };
@@ -100,6 +102,8 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
           <label>Volunteer name<input name="volunteer" autoFocus required maxLength={48} placeholder="e.g. Aditi" /></label>
           {!pickup && <label>Items to reserve<input name="quantity" type="number" required min={1} max={match.quantity} defaultValue={match.quantity} /></label>}
         </div>
+        <label>Carrying capacity in items<input type="number" min="1" max="999" name="capacity" defaultValue={match.quantity} required/></label>
+        <small>Allow {travelMinutes(match.source,match.request)} minutes after pickup for this estimated trip.</small>
         <PickupTimeField />
         <ErrorMessage message={error} />
         <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" icon={CheckCircle2} disabled={busy}>{busy ? 'Claiming…' : 'Confirm claim'}</Button></div>
@@ -119,7 +123,7 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
       <form onSubmit={(event) => {
         event.preventDefault();
         const amount = event.currentTarget.elements.amount.valueAsNumber;
-        const command = isReturn ? { type: 'return-items', totalReturned: amount } : { type: 'deliver', received: amount };
+        const command = isReturn ? { type: 'return-items', totalReturned: amount } : { type: 'deliver', received: amount, condition:event.currentTarget.elements.condition.value };
         submit({ ...command, targetId: pickup.id },
           isReturn ? 'Returned items are available again.' : 'Delivery recorded. The plan is up to date.');
       }}>
@@ -127,6 +131,8 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
           <input name="amount" type="number" inputMode="numeric" required autoFocus
             min={isReturn ? returned + 1 : 0} max={maximum} aria-describedby="handoff-hint" />
         </label>
+         {!isReturn && <label>Inspection result<Select name="condition">{['Usable','Damaged','Wrong size','Other'].map(c=><option key={c}>{c}</option>)}</Select></label>}
+        <label className="confirm"><input type="checkbox" required/>I checked the handoff location and counted the usable items.</label>
         <p className="form-hint" id="handoff-hint">{isReturn
           ? `${returned} already recorded. Include these when entering the total returned so far.`
           : 'If fewer items arrived, the shelter’s remaining need goes back into the plan. Items become available again when their return is recorded.'}</p>
@@ -179,20 +185,35 @@ export function RaceDialog({ modal, onClose, run, busy, results, onPickups, erro
   );
 }
 
-export function WorkspaceDialog({ url, onClose, create, busy, error }) {
+export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, error }) {
   const [copied, setCopied] = useState(false);
+  const [link,setLink]=useState('');
+  const [scope,setScope]=useState('volunteer');
+  const [problem,setProblem]=useState('');
+  const demo=workspace.member.role==='demo';
   return (
-    <Dialog title="Share workspace" description="Anyone with this link can open and edit this workspace." onClose={onClose} busy={busy}>
-      <div className="share-field">
-        <input aria-label="Workspace link" readOnly value={url} onFocus={(event) => event.currentTarget.select()} />
+    <Dialog title="Workspace access" description={demo?'Demo links allow everyone to edit. Create a blank workspace for private roles.':'Private drive. Keep your own link private. Each invite grants access to this drive.'} onClose={onClose} busy={busy}>
+      {workspace.member.role==='coordinator' && <>
+        <label>Invite a team member<Select value={scope} onChange={e=>{setLink('');setScope(e.target.value)}}>
+          <option value="volunteer">Volunteer</option>
+          {workspace.requests.map(r=><option key={r.id} value={r.id}>Shelter · {r.name} · {r.item} {r.size}</option>)}
+        </Select></label>
+        <Button onClick={async()=>{try{setLink(await invite(scope==='volunteer'?'volunteer':'shelter',scope));setProblem('')}catch(e){setProblem(e.message)}}}>Create private invitation</Button>
+        <ErrorMessage message={problem}/>
+        <p>Save your coordinator link privately to reopen this drive on another device.</p>
+        <Button onClick={()=>navigator.clipboard.writeText(url+'&key='+sessionStorage.getItem('access-'+url.split('workspace=')[1])).then(()=>setProblem('Coordinator link copied.')).catch(()=>setProblem('Clipboard unavailable.'))}>Copy my coordinator link</Button>
+      </>}
+      {(demo || link) && <div className="share-field">
+        <input aria-label="Workspace link" readOnly value={link || url} onFocus={(event) => event.currentTarget.select()} />
         <Button icon={Clipboard} onClick={async () => {
-          try { await navigator.clipboard.writeText(url); setCopied(true); }
+          try { await navigator.clipboard.writeText(link || url); setCopied(true); }
           catch { document.querySelector('[aria-label="Workspace link"]')?.focus(); }
         }}>{copied ? 'Copied' : 'Copy link'}</Button>
-      </div>
+      </div>}
       <div className="workspace-actions">
         <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>New blank workspace</Button>
         <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>New demo</Button>
+        <Button onClick={()=>create('replay')} disabled={busy}>60-blanket demo</Button>
       </div>
       <ErrorMessage message={error} />
     </Dialog>

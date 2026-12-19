@@ -1,0 +1,116 @@
+
+> warmroute@0.1.0 test
+> node --test
+
+TAP version 13
+# Subtest: 60 blankets: 50 claim attempts, two edits, driver approval, three scoped receipts
+ok 1 - 60 blankets: 50 claim attempts, two edits, driver approval, three scoped receipts
+  ---
+  duration_ms: 35.517209
+  type: 'test'
+  ...
+# Subtest: resize before collection, stale collect rejected, expiry releases once
+ok 2 - resize before collection, stale collect rejected, expiry releases once
+  ---
+  duration_ms: 2.036042
+  type: 'test'
+  ...
+# Subtest: no feasible stop, stale approval, driver declines, explicit return
+ok 3 - no feasible stop, stale approval, driver declines, explicit return
+  ---
+  duration_ms: 2.909041
+  type: 'test'
+  ...
+# Subtest: size, inspection, age and estimated deadline are hard filters
+ok 4 - size, inspection, age and estimated deadline are hard filters
+  ---
+  duration_ms: 0.365791
+  type: 'test'
+  ...
+# Subtest: same feasible trips: priority vs nearest-first with scarce supply
+ok 5 - same feasible trips: priority vs nearest-first with scarce supply
+  ---
+  duration_ms: 0.16525
+  type: 'test'
+  ...
+# Subtest: seeded demo exercises the same collection and split forms
+ok 6 - seeded demo exercises the same collection and split forms
+  ---
+  duration_ms: 1.062167
+  type: 'test'
+  ...
+# Subtest: planner allocates urgent needs first without promising overlapping stock
+ok 7 - planner allocates urgent needs first without promising overlapping stock
+  ---
+  duration_ms: 5.818917
+  type: 'test'
+  ...
+# Subtest: the earliest deadline comes first and a split survives a claim and delivery
+ok 8 - the earliest deadline comes first and a split survives a claim and delivery
+  ---
+  duration_ms: 16.223583
+  type: 'test'
+  ...
+# Subtest: pickup times are validated and a cutoff only flags an uncollected pickup
+ok 9 - pickup times are validated and a cutoff only flags an uncollected pickup
+  ---
+  duration_ms: 2.454083
+  type: 'test'
+  ...
+# Subtest: parallel claims from the same snapshot persist exactly one reservation · ExtendDB · AWS OSS
+ok 10 - parallel claims from the same snapshot persist exactly one reservation · ExtendDB · AWS OSS
+  ---
+  duration_ms: 39.662625
+  type: 'test'
+  ...
+# Subtest: reopening holds the items and only one backup can take the pickup · ExtendDB · AWS OSS
+ok 11 - reopening holds the items and only one backup can take the pickup · ExtendDB · AWS OSS
+  ---
+  duration_ms: 20.420458
+  type: 'test'
+  ...
+# Subtest: collect, deliver and release preserve demand and inventory totals
+ok 12 - collect, deliver and release preserve demand and inventory totals
+  ---
+  duration_ms: 14.018125
+  type: 'test'
+  ...
+# Subtest: a short delivery reopens demand and returns restore stock only once · ExtendDB · AWS OSS
+ok 13 - a short delivery reopens demand and returns restore stock only once · ExtendDB · AWS OSS
+  ---
+  duration_ms: 17.396958
+  type: 'test'
+  ...
+# Subtest: a shelter that received nothing still needs the whole pickup
+ok 14 - a shelter that received nothing still needs the whole pickup
+  ---
+  duration_ms: 0.411041
+  type: 'test'
+  ...
+# Subtest: split production arithmetic agrees with the bounded reference
+ok 15 - split production arithmetic agrees with the bounded reference
+  ---
+  duration_ms: 23.506209
+  type: 'test'
+  ...
+# Subtest: revision competes atomically with deliver
+ok 16 - revision competes atomically with deliver
+  ---
+  duration_ms: 13.924542
+  type: 'test'
+  ...
+# Subtest: revision competes atomically with revise-run
+ok 17 - revision competes atomically with revise-run
+  ---
+  duration_ms: 11.944958
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2115.868833

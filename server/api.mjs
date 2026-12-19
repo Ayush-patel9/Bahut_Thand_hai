@@ -1,5 +1,6 @@
+import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
-import { applyCommand, DomainError, initialWorkspace, workspaceView } from './domain.mjs';
+import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 
 export const MAX_BODY = 12_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -25,44 +26,59 @@ function parseBody(body) {
   return value;
 }
 
-export async function api({ method, path, body = '' }, store) {
+export async function api({ method, path, body = '', authorization }, store) {
   try {
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
-      if (mode !== 'demo' && mode !== 'empty') throw new DomainError('Choose a demo or an empty workspace.');
+      if (!['demo','empty','replay'].includes(mode)) throw new DomainError('Choose a demo or an empty workspace.');
       const id = randomUUID();
       const workspace = initialWorkspace(mode);
+      const key = mode === 'empty' ? randomUUID() : null;
+      if (key) workspace.access = [{role:'coordinator',actor:randomUUID(),hash:digest(key)}];
       if (!await store.put(id, workspace)) throw new DomainError('Please try creating the workspace again.', 409);
-      return json(201, { id, workspace: workspaceView(workspace, store.mode) });
+      return json(201, { id, key, workspace: present(workspace,store.mode,identify(workspace,'Bearer '+key)) });
     }
 
     const match = WORKSPACE_ROUTE.exec(path);
     if (!match || !UUID.test(match[1])) throw new DomainError('Workspace not found.', 404);
     const [, id, actionPath] = match;
 
-    if (method === 'GET' && !actionPath) {
+    const read = method === 'GET' && !actionPath;
+    if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
+    const command = read ? null : parseBody(body);
+    if (command && (typeof command.id !== 'string' || !UUID.test(command.id))) throw new DomainError('A valid action ID is required.');
+    const ids = [randomUUID(),randomUUID()];
+    for (let attempt = 0; attempt < 5; attempt++) {
       const workspace = await store.get(id);
-      if (!workspace) throw new DomainError('Workspace not found.', 404);
-      return json(200, { workspace: workspaceView(workspace, store.mode) });
-    }
-    if (method !== 'POST' || !actionPath) throw new DomainError('This operation is unavailable.', 405);
-
-    const command = parseBody(body);
-    if (typeof command.id !== 'string' || !UUID.test(command.id)) {
-      throw new DomainError('A valid action ID is required.');
-    }
-    const ids = command.type === 'revise-run' ? [randomUUID(), randomUUID()] : [];
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const workspace = await store.get(id);
-      if (!workspace) throw new DomainError('Workspace not found.', 404);
-      const next = applyCommand(workspace, command, new Date().toISOString(), ids);
+      if (!workspace) throw new DomainError('Workspace not found.',404);
+      const member = identify(workspace,authorization);
+      const now = new Date().toISOString();
+      let current = workspace;
+      // Sweep on every poll and command. Commit expiry before processing a stale write.
+      for (const p of workspace.pickups) {
+        if (p.status === 'claimed' && p.expiresAt && p.expiresAt <= now) {
+          current = applyCommand(current,{type:'expire',id:randomUUID(),targetId:p.id,role:'system',actor:'clock'},now);
+        }
+      }
+      if (current !== workspace) {
+        if (!await store.put(id,current,workspace.version)) continue;
+        if (!read) continue;
+      }
+      if (read) return json(200,{workspace:present(current,store.mode,member)});
+      authorize(current,member,command);
+      const input = {...command,role:member.role,actor:member.actor};
+      if (input.type === 'invite') {
+        if (!UUID.test(input.key)) throw new DomainError('Invalid invitation.');
+        input.hash = digest(input.key);
+      }
+      const next = applyCommand(current,input,now,ids);
       // Leave headroom for the wrapper, attribute names and nested document overhead.
       if (next !== workspace && Buffer.byteLength(JSON.stringify(next)) > 350000) {
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
       if (next === workspace || await store.put(id, next, workspace.version)) {
-        return json(200, { workspace: workspaceView(next, store.mode) });
+        return json(200, { workspace: present(next,store.mode,member) });
       }
     }
     throw new DomainError('Another update arrived first. Refresh and try again.', 409);

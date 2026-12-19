@@ -16,6 +16,16 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
   };
   if (mode === 'empty') return workspace;
 
+  if (mode === 'replay') {
+    workspace.mode = 'demo';
+    for (const [area,quantity] of [['North',40],['East',20]]) {
+      const item='Blankets';
+      workspace.stock.push({id:'lot-'+area,name:'Depot '+area,area,quantity,item,inspected:true});
+      workspace.requests.push({id:'need-'+area,name:'Shelter '+area,area,quantity,item,
+        priority:'Urgent',verifiedAt:now,createdAt:now,neededBy:at(-180)});
+    }
+    return workspace;
+  }
   workspace.stock = [
     { id: 's1', name: 'North Campus Drive', area: 'Civil Lines', item: 'Blankets', quantity: 84 },
     { id: 's2', name: 'Community Drop-off', area: 'Lajpat Nagar', item: 'Jackets', quantity: 44 },
@@ -42,6 +52,14 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     { id: 'a3', kind: 'deliver', message: 'Kabir delivered 12 jackets to Umeed Transit Home.', at: at(46) },
     { id: 'a4', kind: 'deliver', message: 'Ananya delivered 24 blankets to Yamuna Night Shelter.', at: at(56) },
   ];
+  for (const r of workspace.requests) {
+    r.verifiedAt = now;
+    if (r.item === 'Jackets') r.size = 'Adult M';
+  }
+  for (const row of workspace.stock) {
+    row.inspected = true;
+    if (row.item === 'Jackets') row.size='Adult M';
+  }
   return workspace;
 }
 
@@ -86,20 +104,37 @@ function shares(requests, supply, totalNeeded) {
   return requests.map((request, index) => covered[index] - (request.quantity - request.remaining));
 }
 
-function planMatches(stock, requests) {
+export const SIZES = ['Adult S','Adult M','Adult L','Adult XL','Child S','Child M','Child L'];
+const compatible = (a,b) => a.item === b.item && (a.size || '') === (b.size || '');
+const etaAt = (start, minutes) => new Date(Date.parse(start) + minutes * 60000).toISOString();
+export function travelMinutes(a,b) {
+  // Synthetic local / cross-area travel matrix for the hackathon.
+  return a.area.toLowerCase() === b.area.toLowerCase() ? 15 : 35;
+}
+function fresh(row, now) {
+  return !row.verifiedAt || etaAt(row.verifiedAt, 24*60) > now;
+}
+
+function planMatches(stock, requests, now) {
   const groups = new Map();
   const matchesByRequest = new Map();
   for (const request of requests) {
-    if (!request.remaining) continue;
-    const key = JSON.stringify([request.priority, request.neededBy ?? null, request.item]);
+    if (!request.remaining || request.stale) continue;
+    const key = JSON.stringify([request.priority, request.neededBy ?? null, request.item, request.size || null,
+      // With fewer than 35 minutes left, areas cannot share stock.
+      request.neededBy && etaAt(now,35)>request.neededBy ? request.area.toLowerCase() : null]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(request);
     matchesByRequest.set(request.id, []);
   }
   const unallocated = new Map(stock.map((entry) => [entry.id, entry.available]));
-  for (const group of groups.values()) {
-    const sources = stock.filter((entry) => entry.item === group[0].item && unallocated.get(entry.id) > 0);
-    const supply = sources.reduce((sum, entry) => sum + unallocated.get(entry.id), 0);
+  for (let group of groups.values()) {
+    const sources = stock.filter((entry) => compatible(entry,group[0]) && entry.inspected !== false && unallocated.get(entry.id) > 0);
+
+    // Remove impossible routes before fair allocation, including short local deadlines.
+    const eligible = (s,r) => !r.neededBy || etaAt(now,travelMinutes(s,r)) <= r.neededBy;
+    group = group.filter(r => sources.some(s => eligible(s,r)));
+    const supply = sources.reduce((sum,s) => sum + (group.some(r=>eligible(s,r)) ? unallocated.get(s.id) : 0),0);
     const needed = group.reduce((sum, request) => sum + request.remaining, 0);
     const allotments = shares(group, supply, needed);
     group.forEach((request, index) => {
@@ -112,7 +147,7 @@ function planMatches(stock, requests) {
       group.forEach((request, index) => {
         if (!allotments[index]) return;
         const candidates = sources.filter((entry) =>
-          unallocated.get(entry.id) > 0 && (entry.area.toLowerCase() === request.area.toLowerCase()) === local)
+          eligible(entry,request) && unallocated.get(entry.id) > 0 && (entry.area.toLowerCase() === request.area.toLowerCase()) === local)
           .sort((a, b) => unallocated.get(b.id) - unallocated.get(a.id) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         for (const entry of candidates) {
           const quantity = Math.min(allotments[index], unallocated.get(entry.id));
@@ -144,12 +179,26 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
     const fulfilled = delivered.get(entry.id) ?? 0;
     const committed = requestUsed.get(entry.id) ?? 0;
     const deliveries = pickupsByRequest.get(entry.id) ?? [];
+    const stale = !fresh(entry,now);
+    const outstanding = Math.max(0,entry.quantity-fulfilled);
+    let surplus = Math.max(0,committed-fulfilled-outstanding);
+    const excess = surplus;
+    let inbound = 0;
+    for (const p of deliveries) {
+      if (p.status === 'in_transit') {
+        p.surplus = Math.min(p.quantity,surplus);
+        surplus -= p.surplus;
+      }
+      if (['claimed','in_transit'].includes(p.status) && !p.missed && p.eta && p.eta >= now &&
+          (!entry.neededBy || p.eta <= entry.neededBy)) inbound += p.quantity - (p.surplus || 0);
+    }
     const deliveredOnTime = entry.neededBy ? deliveries.reduce((sum, pickup) =>
-      sum + (pickup.status === 'delivered' && pickup.updatedAt <= entry.neededBy ? (pickup.received ?? pickup.quantity) : 0), 0) : null;
+      sum + (pickup.status === 'delivered' && (pickup.receipt ? pickup.receipt.deadline && pickup.updatedAt <= pickup.receipt.deadline : pickup.updatedAt <= entry.neededBy) ? (pickup.received ?? pickup.quantity) : 0), 0) : null;
     const needsVolunteer = deliveries.reduce((sum, pickup) =>
       sum + (pickup.missed || pickup.status === 'open' ? pickup.quantity : 0), 0);
     return {
-      ...entry, delivered: fulfilled, reserved: committed - fulfilled, remaining: entry.quantity - committed,
+      ...entry, delivered: fulfilled, reserved: committed - fulfilled, remaining: Math.max(0,entry.quantity - committed),
+      stale, outstanding, excess, inbound, gap: stale || !entry.neededBy ? null : Math.max(0,outstanding-inbound),
       deliveredOnTime, needsVolunteer, overdue: Boolean(entry.neededBy && entry.neededBy <= now && fulfilled < entry.quantity),
       planned: 0, sharedShortage: false,
     };
@@ -160,7 +209,7 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
       || a.createdAt.localeCompare(b.createdAt)
       || a.id.localeCompare(b.id);
   });
-  const matches = planMatches(stock, requests);
+  const matches = planMatches(stock, requests, now);
 
   return {
     mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
@@ -228,9 +277,45 @@ export function applyCommand(workspace, command, now, extraIds = []) {
   let message;
 
   switch (command.type) {
-    case 'revise-run':
-      message = reviseRun(next, command, now, extraIds);
+    case 'invite': {
+      if (command.role !== 'coordinator' || !command.hash) throw new DomainError('Coordinator only.',403);
+      const role = choice(command.inviteRole,['volunteer','shelter'],'Role');
+      const scope = role === 'shelter' ? findRow(next.requests,command.scope,'Shelter request').id : null;
+      next.access.push({actor:command.id,role,scope,hash:command.hash});
+      message = 'Created a private '+role+' invitation.';
       break;
+    }
+    case 'revise-run': {
+      const {actor,role,...revision} = command;
+      if (!next.access) message = reviseRun(next, revision, now, extraIds);
+      else {
+        const p = findRow(next.pickups,command.targetId,'Pickup');
+        if (command.sourceTotal !== findRow(next.requests,p.requestId,'Request').quantity)
+          throw new DomainError('Save the shelter’s updated total first.',409);
+        const preview = reviseRun(structuredClone(next),revision,now,extraIds);
+        p.proposal = { ...revision, planVersion:next.version+1, preview };
+        message = 'Awaiting driver approval. ' + preview;
+      }
+      break;
+    }
+    case 'accept-plan':
+    case 'decline-plan': {
+      const p = findRow(next.pickups,command.targetId,'Pickup');
+      if (!p.proposal || p.proposal.id !== command.proposalId) throw new DomainError('Proposal changed.',409);
+      const {preview,...revision} = p.proposal;
+      delete p.proposal;
+      message = command.type === 'decline-plan' ? 'Proposal withdrawn. Items remain with the driver.'
+        : reviseRun(next,{...revision,id:command.id},now,extraIds);
+      break;
+    }
+    case 'expire': {
+      const p = findRow(next.pickups,command.targetId,'Pickup');
+      if (p.status !== 'claimed' || !p.expiresAt || p.expiresAt > now) throw new DomainError('Lease changed.',409);
+      p.status='released';
+      p.updatedAt=now;
+      message='Uncollected reservation expired. Released '+p.quantity+' items.';
+      break;
+    }
     case 'add-stock':
     case 'add-request': {
       const isStock = command.type === 'add-stock';
@@ -241,7 +326,10 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         area: cleanText(command.area, 'Locality', 60), item: choice(command.item, ITEMS, 'Item'),
         quantity: quantity(command.quantity),
       };
+      if (entry.item === 'Jackets') entry.size = choice(command.size, SIZES, 'Jacket size');
+      if (isStock) entry.inspected = command.inspected !== false;
       if (!isStock) {
+        entry.verifiedAt = now;
         entry.priority = choice(command.priority, PRIORITIES, 'Priority');
         entry.createdAt = now;
         entry.neededBy = readTime(command.neededBy, 'delivery');
@@ -263,7 +351,24 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       }
       const used = (isStock ? metrics.stockUsed : metrics.requestUsed).get(entry.id) ?? 0;
       const amount = quantity(command.quantity, 0);
-      if (amount < used) throw new DomainError(`At least ${used} items are already committed or delivered.`, 409);
+      if (isStock) {
+        if (amount < used) throw new DomainError('Stock is committed or delivered.',409);
+        if (command.inspected === true) entry.inspected = true;
+      } else {
+        if (amount < used && command.planVersion !== workspace.version)
+          throw new DomainError('Review the current commitments before reducing demand.',409);
+        let trim = used - amount;
+        for (const p of next.pickups) {
+          if (trim <= 0) break;
+          if (p.requestId !== entry.id || !['claimed','open'].includes(p.status)) continue;
+          const cut = Math.min(p.quantity,trim);
+          if (cut === p.quantity) p.status = 'released';
+          else p.quantity -= cut;
+          p.updatedAt = now;
+          trim -= cut;
+        }
+        entry.verifiedAt = now;
+      }
       entry.quantity = amount;
       if (!isStock) {
         entry.priority = choice(command.priority, PRIORITIES, 'Priority');
@@ -285,6 +390,17 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const volunteer = cleanText(command.volunteer, 'Volunteer name', 48);
       const pickupBy = pickupTime(command.pickupBy, request.neededBy, now, replacing || Boolean(request.neededBy));
       const amount = previous?.quantity ?? quantity(command.quantity);
+      const capacity = quantity(command.capacity ?? amount);
+      if (next.access && next.pickups.some(p=>p.owner===command.actor &&
+        (['claimed','in_transit','return_due'].includes(p.status) ||
+        (p.status==='delivered' && p.quantity>(p.received??p.quantity)+(p.returned??0))))) {
+        throw new DomainError('Finish or return your current load before claiming another.',409);
+      }
+      if (amount > capacity) throw new DomainError('This load exceeds carrying capacity.');
+      if (!fresh(request,now)) throw new DomainError('Reconfirm the shelter request first.',409);
+      const minutes = travelMinutes(source,request);
+      const eta = etaAt(pickupBy || now, minutes);
+      if (request.neededBy && eta > request.neededBy) throw new DomainError('Estimated arrival misses the deadline. Choose an earlier pickup.');
       if (previous) {
         previous.status = 'released';
         previous.updatedAt = now;
@@ -301,7 +417,8 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       makeSpace(next.pickups,1);
       next.pickups.unshift({
         id: command.id, stockId: source.id, requestId: request.id, quantity: amount,
-        volunteer, status: 'claimed', updatedAt: now, pickupBy,
+        volunteer, capacity, eta, status: 'claimed', updatedAt: now, pickupBy,
+        ...(next.access && {owner:command.actor, expiresAt:pickupBy}),
       });
       message = replacing
         ? `${volunteer} took over the pickup of ${amount} ${source.item.toLowerCase()} for ${request.name}.`
@@ -330,7 +447,13 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       if (pickup.status === 'delivered' && (pickup.received ?? pickup.quantity) === received) return workspace;
       if (pickup.status !== 'in_transit') throw new DomainError('This pickup has already changed. Check its current status.', 409);
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      if (pickup.proposal) throw new DomainError('Resolve the pending trip change first.',409);
+      const used = metrics.requestUsed.get(request.id);
+      if (received > 0 && used - pickup.quantity + received > request.quantity)
+        throw new DomainError('Request reduced. Resolve the excess before delivery.',409);
       pickup.status = 'delivered';
+      pickup.receipt = {id:command.id, condition:choice(command.condition || 'Usable',['Usable','Damaged','Wrong size','Other'],'Condition'), at:now, deadline:request.neededBy ?? null,
+        accepted:received, rejected:pickup.quantity-received, verified:command.role === 'shelter'};
       pickup.received = received;
       pickup.updatedAt = now;
       message = `${pickup.volunteer} recorded ${received} of ${pickup.quantity} ${request.item.toLowerCase()} received by ${request.name}.`;
@@ -361,6 +484,13 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const transition = transitions[command.type];
       if (pickup.status !== transition.from) throw new DomainError('This pickup has already changed. Check its current status.', 409);
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      if (command.type === 'collect') {
+        if (pickup.expiresAt && pickup.expiresAt <= now) throw new DomainError('Reservation expired.',409);
+        if (!fresh(request,now)) throw new DomainError('Reconfirm demand first.',409);
+        const source = findRow(next.stock,pickup.stockId,'Stock');
+        pickup.eta = etaAt(now, travelMinutes(source,request));
+        if (request.neededBy && pickup.eta > request.neededBy) throw new DomainError('Arrival would miss the deadline. Contact the shelter.',409);
+      }
       pickup.status = transition.to;
       pickup.updatedAt = now;
       message = `${pickup.volunteer} ${transition.verb} ${pickup.quantity} ${request.item.toLowerCase()} ${transition.prep} ${request.name}.`;
@@ -372,8 +502,11 @@ export function applyCommand(workspace, command, now, extraIds = []) {
 
   next.version += 1;
   next.updatedAt = now;
-  next.applied = [command.id, ...next.applied].slice(0, 240);
-  next.activity = [{ id: command.id, kind: command.type, message, at: now }, ...next.activity].slice(0, 60);
+  next.applied = [command.id, ...next.applied];
+  next.activity = [{ id: command.id, kind: command.type, message, at: now,
+    requestId: command.requestId || workspace.pickups.find(p=>p.id===command.targetId)?.requestId || null,
+    actor: command.actor || 'demo', role: command.role || 'demo', target: command.targetId || command.id,
+    stockId: command.stockId || workspace.pickups.find(p=>p.id===command.targetId)?.stockId || null }, ...next.activity];
   return next;
 }
 
@@ -386,7 +519,7 @@ export function splitLoad(q, delivered, reserved, total, room) {
 
 export function alternateFor(source, target) {
   const same = key => source[key].trim().toLowerCase() === target[key].trim().toLowerCase();
-  return target.id !== source.id && target.item === source.item && target.remaining > 0 && !(same('name') && same('area'));
+  return target.id !== source.id && compatible(source,target) && !target.stale && target.remaining > 0 && !(same('name') && same('area'));
 }
 
 function makeSpace(pickups, count) {
@@ -408,12 +541,20 @@ function reviseRun(next, command, now, extraIds) {
   quantity(sourceTotal, 0);
   if (planVersion !== next.version) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
   const parent = findRow(next.pickups, targetId, 'Pickup');
-  if (parent.status !== 'in_transit' || parent.revision) throw new DomainError('Choose an unchanged collected pickup.',409);
+  if (parent.status !== 'in_transit') throw new DomainError('Choose an unchanged collected pickup.',409);
   const view = workspaceView(next, undefined, now);
   const source = findRow(view.requests, parent.requestId, 'Original shelter');
   const target = toRequestId === null ? null : findRow(view.requests, toRequestId, 'Alternate shelter');
   if (target && !alternateFor(source,target)) throw new DomainError('Choose a different shelter with room for this item.',409);
-  const split = splitLoad(parent.quantity, source.delivered, source.reserved, sourceTotal, target?.remaining ?? 0);
+  if (next.access && !view.pickups.find(p=>p.id===targetId).surplus)
+    throw new DomainError('Choose a load marked with surplus.',409);
+  const baseline = source.delivered + source.reserved - parent.quantity;
+  const split = splitLoad(parent.quantity, source.delivered, source.reserved, Math.max(baseline,sourceTotal), target?.remaining ?? 0);
+  const firstETA = etaAt(now,15);
+  const secondETA = target ? etaAt(now,(split?.keep ? 15 : 0)+travelMinutes(source,target)) : null;
+  if (target?.neededBy && secondETA > target.neededBy) throw new DomainError('The estimated detour misses this deadline.',409);
+  if (split?.keep && (!fresh(source,now) || (source.neededBy && firstETA > source.neededBy)))
+    throw new DomainError('Reconfirm the first stop and deadline.',409);
   if (!split) throw new DomainError('Minimum total is ' + (source.delivered + source.reserved - parent.quantity) + '. Use Edit for totals covering all commitments.',409);
   const ids = [id, ...extraIds];
   const legs = [];
@@ -426,12 +567,13 @@ function reviseRun(next, command, now, extraIds) {
     checkId(next, legId);
     legs.push({
       ...parent, id: legId, requestId: leg === 'send' ? target.id : source.id,
-      quantity: amount, status: leg === 'back' ? 'return_due' : 'in_transit',
+      eta:leg === 'send' ? secondETA : firstETA, quantity: amount, status: leg === 'back' ? 'return_due' : 'in_transit',
       ...(leg === 'back' && {returned:0}), updatedAt: now,
-      revision: {changeId:id, previousId:parent.id, fromRequestId:source.id,
+      revision: {changeId:id, previousId:parent.id, rootId:parent.revision?.rootId || parent.id, fromRequestId:source.id,
         previousQuantity:parent.quantity, previousTotal:source.quantity, revisedTotal:sourceTotal, leg, at:now},
     });
   }
+  for (const leg of legs) delete leg.proposal;
   next.pickups.splice(next.pickups.indexOf(parent),1);
   makeSpace(next.pickups,legs.length);
   next.pickups.unshift(...legs);
