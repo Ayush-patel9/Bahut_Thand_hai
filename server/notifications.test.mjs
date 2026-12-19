@@ -140,6 +140,33 @@ test('a rerouted delivery tells the shelters it concerns', async () => {
   assert.ok((await d.titles(d.a)).includes('Your delivery was adjusted') || (await d.titles(d.a)).includes('Your request was updated'));
 });
 
+test('change alerts write times in IST, and a paused member gets no alerts or pushes', async () => {
+  const d = await drive();
+  outbox.length = 0;
+  await d.act(d.v, 'claim', d.A);
+  const actor = d.state().pickups[0].owner;
+  await d.call(d.path + '/notifications', { op: 'subscribe', subscription: subscription('paused') }, d.v);
+  const clear = async (token) => {
+    await d.call(d.path + '/notifications', { op: 'read', all: true }, token);
+    await d.call(d.path + '/notifications', { op: 'clear' }, token);
+  };
+  await clear(d.key); await clear(d.v);
+
+  const neededBy = '2099-12-25T12:30:00.000Z';
+  await d.act(d.key, 'edit-request', { targetId: d.A.requestId, quantity: 40, priority: 'Urgent', neededBy });
+  const detail = (await d.notes(d.a)).notifications.items[0].body;
+  assert.match(detail, /by 25 Dec, 6:00 pm IST/);
+  assert.doesNotMatch(detail, /T\d\d:\d\d/, 'no raw ISO timestamps in alert text');
+  await clear(d.v);
+
+  await d.act(d.key, 'set-volunteer-active', { targetId: actor, active: false });
+  const pushes = outbox.length;
+  await d.act(d.key, 'edit-request', { targetId: d.A.requestId, quantity: 40, priority: 'High', neededBy });
+  assert.equal(outbox.length - pushes, 0, 'no push reaches a paused volunteer’s device');
+  await d.act(d.key, 'set-volunteer-active', { targetId: actor, active: true });
+  assert.deepEqual(await d.titles(d.v), [], 'nothing was queued for them while paused');
+});
+
 test('deadline reminders are sent once, only while still relevant, and follow a changed deadline', async () => {
   const d = await drive();
   outbox.length = 0;
@@ -177,6 +204,7 @@ test('deadline reminders are sent once, only while still relevant, and follow a 
 test('the pure rules suppress stale reminders and ignore unchanged workspaces', () => {
   const state = { requests: [{ id: 'r', name: 'Shelter' }], pickups: [{ id: 'p', requestId: 'r', status: 'claimed', owner: 'x', pickupBy: '2026-12-20T10:00:00.000Z' }] };
   assert.equal(remindersFor(state, '2026-12-20T09:50:00.000Z').length, 1);
+  assert.equal(remindersFor(state, '2026-12-20T09:50:00.000Z')[0].body, 'Collect the items for Shelter by 20 Dec, 3:30 pm IST.', 'times read in India time, not raw UTC');
   assert.equal(remindersFor(state, '2026-12-20T09:30:00.000Z').length, 0);
   assert.equal(remindersFor(state, '2026-12-20T10:01:00.000Z').length, 0, 'never after the deadline');
   const entry = { category: 'deadlines', pickupId: 'p', ref: '2026-12-20T10:00:00.000Z' };

@@ -22,6 +22,10 @@ export const ROLE_CATEGORIES = {
   coordinator: ['expiries', 'deliveries', 'changes'],
 };
 
+// Alerts are read on phones and lock screens, so times are written out in India time rather than as raw UTC.
+const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+export const when = (iso) => `${clock.format(new Date(iso))} IST`;
+
 const keyFor = (id, actor) => `note:${id}:${actor}`;
 const blank = (actor) => ({ actor, prefs: {}, subscriptions: [], items: [], keys: [], version: 0 });
 
@@ -66,7 +70,7 @@ export function eventsFor(before, after, context = {}) {
       add(owner(b), 'changes', `reassigned:${p.id}:${p.assignedAt ?? after.version}`, 'Your pickup was reassigned',
         `A coordinator moved the pickup for ${where} to ${p.volunteer}.`, { pickupId: p.id });
       add(owner(p), 'changes', `assigned:${p.id}:${p.assignedAt ?? after.version}`, 'A pickup was assigned to you',
-        `You now have ${unitsOf(after, p)} for ${where}${p.status === 'claimed' ? `. Collect it by ${p.pickupBy}` : ''}.`, { pickupId: p.id });
+        `You now have ${unitsOf(after, p)} for ${where}${p.status === 'claimed' ? (p.pickupBy ? `. Collect it by ${when(p.pickupBy)}` : '') : ''}.`, { pickupId: p.id });
     }
     if (b.status === 'claimed' && p.status === 'open' && p.owner) {
       add(owner(p), 'changes', `reopened:${p.id}`, 'Your pickup was reopened',
@@ -85,7 +89,7 @@ export function eventsFor(before, after, context = {}) {
     if (ACTIVE.includes(b.status) && ACTIVE.includes(p.status)) {
       if (b.pickupBy && p.pickupBy && b.pickupBy !== p.pickupBy && p.owner) {
         add(owner(p), 'changes', `time:${p.id}:${p.pickupBy}`, 'Pickup time changed',
-          `Collect the items for ${where} by ${p.pickupBy}.`, { pickupId: p.id });
+          `Collect the items for ${where} by ${when(p.pickupBy)}.`, { pickupId: p.id });
       }
       if (b.quantity !== p.quantity && p.owner) {
         add(owner(p), 'changes', `quantity:${p.id}:${p.quantity}`, 'Your load changed',
@@ -108,7 +112,7 @@ export function eventsFor(before, after, context = {}) {
       add(owner(previous), 'changes', `reassigned:${previous.id}`, 'Your pickup was reassigned',
         `${n.volunteer} took over the pickup for ${where}.`, { pickupId: previous.id });
       add(owner(n), 'changes', `assigned:${n.id}`, 'A pickup was assigned to you',
-        `You took over ${unitsOf(after, n)} for ${where}. Collect it by ${n.pickupBy}.`, { pickupId: n.id });
+        `You took over ${unitsOf(after, n)} for ${where}${n.pickupBy ? `. Collect it by ${when(n.pickupBy)}` : ''}.`, { pickupId: n.id });
       add({ role: 'coordinator' }, 'changes', `reassigned:${previous.id}`, 'A pickup was reassigned',
         `${previous.volunteer} → ${n.volunteer} for ${where}.`, { pickupId: n.id });
     }
@@ -127,7 +131,7 @@ export function eventsFor(before, after, context = {}) {
     const b = priorRequests.get(r.id);
     if (!b || (b.quantity === r.quantity && b.neededBy === r.neededBy && b.priority === r.priority)) continue;
     const key = `request:${r.id}:${after.version}`;
-    const detail = `${r.name} now needs ${r.quantity}${r.neededBy ? ` by ${r.neededBy}` : ''} (${r.priority}).`;
+    const detail = `${r.name} now needs ${r.quantity}${r.neededBy ? ` by ${when(r.neededBy)}` : ''} (${r.priority}).`;
     for (const p of after.pickups) {
       if (p.requestId === r.id && ACTIVE.includes(p.status) && p.owner) {
         add(owner(p), 'changes', `${key}:${p.id}`, 'A shelter changed its request', detail, { pickupId: p.id });
@@ -147,7 +151,7 @@ export function remindersFor(state, now) {
     .map((p) => ({
       to: { actor: p.owner }, category: 'deadlines', key: `deadline:${p.id}:${p.pickupBy}`, pickupId: p.id, ref: p.pickupBy,
       title: 'Pickup deadline soon',
-      body: `Collect the items for ${requestName(state, p.requestId)} by ${p.pickupBy}.`,
+      body: `Collect the items for ${requestName(state, p.requestId)} by ${when(p.pickupBy)}.`,
     }));
 }
 
@@ -159,7 +163,7 @@ export function outdated(item, state) {
 
 function recipientsOf(state, to, skipActor) {
   const seen = new Set();
-  return (state.access ?? []).filter((m) => m.actor && !seen.has(m.actor) && seen.add(m.actor) &&
+  return (state.access ?? []).filter((m) => m.actor && !m.disabled && !seen.has(m.actor) && seen.add(m.actor) &&
     !(m.until && m.until <= Date.now()) && m.actor !== skipActor &&
     (to.actor ? m.actor === to.actor : m.role === to.role && (to.scope === undefined || m.scope === to.scope)));
 }
