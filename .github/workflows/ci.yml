@@ -39,5 +39,7 @@ jobs:
         run: |
           node scripts/local-checks.mjs
           node scripts/local-replay.mjs
+      - name: Concurrency, recovery and access stress checks on both storage adapters
+        run: npm run stress:ci
       - name: Browser checks with isolated Chrome profiles
         run: npm run test:browser

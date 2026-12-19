@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 
 export const MAX_BODY = 12_000;
+// Every retry re-reads the drive and repeats the version-conditional write, so a valid change is never applied twice.
+const MAX_ATTEMPTS = 14;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey)?$/;
 
@@ -60,7 +62,9 @@ export async function api({ method, path, body = '', authorization, origin, expe
     const command = read ? null : parseBody(body);
     if (command && (typeof command.id !== 'string' || !UUID.test(command.id))) throw new DomainError('A valid action ID is required.');
     const ids = [randomUUID(),randomUUID()];
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      // After losing a conditional write, wait a random, growing moment so concurrent writers stop colliding.
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(250, 8 * 2 ** attempt)));
       const workspace = await store.get(id);
       if (!workspace) throw new DomainError('Workspace not found.',404);
       const member = identify(workspace,authorization);

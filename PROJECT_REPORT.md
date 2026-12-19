@@ -214,7 +214,7 @@ New stock, request, and first pickup IDs use the initiating action's UUID. Demo 
 | `deliver` | `targetId`, optional `received`, which defaults to the entire pickup quantity for older API callers. The UI submits an explicit quantity. |
 | `return-items` | `targetId`, `totalReturned` as a cumulative count at the original site |
 
-Workspace and action IDs are validated as lowercase v4 UUIDs. HTTP POST requires application/json. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs.
+Workspace and action IDs are validated as lowercase v4 UUIDs. HTTP POST requires application/json. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs. A lost conditional write is re-read and retried up to 14 times with random exponential backoff before the API answers 409 ("Another update arrived first").
 
 Errors are `{ error: "..." }` with 400 for invalid inputs, 404 for missing workspaces or referenced rows, 405 for unavailable methods on valid workspace routes, 409 for stale or conflicting actions and limits, 413 for oversized requests, and 415 for unsupported content types. The hosted demo default returns 403 for a blank creation request. Unexpected errors produce a generic 500. API responses are marked `no-store`. Health describes configuration and does not read storage.
 
@@ -330,6 +330,10 @@ The frontend uses custom responsive CSS, a sidebar with mobile drawer, a lavende
 | [server/lambda.mjs](server/lambda.mjs) | API Gateway Lambda entry point and binary responses |
 | [server/static.mjs](server/static.mjs) | Built frontend file serving, MIME types, cache and response headers |
 | [server/workspace.test.mjs](server/workspace.test.mjs) | Eighteen automated domain and API tests, integration adapter setup, controlled concurrency |
+| [scripts/stress.mjs](scripts/stress.mjs) | Concurrency, recovery, access and scale load runner for both storage adapters |
+| [scripts/stress-capacity.mjs](scripts/stress-capacity.mjs) | Capacity review of the single stored document |
+| [server/resilience.test.mjs](server/resilience.test.mjs) | Lost-acknowledgement, conflict-retry, bounded-history and cross-drive access regressions |
+| [docs/qa/STRESS_QA_REPORT.md](docs/qa/STRESS_QA_REPORT.md) | QA report for the stress runs with commands, sizes, results and unresolved risks |
 | [scripts/browser-checks.mjs](scripts/browser-checks.mjs) | Chrome production journeys and local screenshots |
 | [scripts/local-checks.mjs](scripts/local-checks.mjs) | Isolated HTTP checks on both adapters |
 | [scripts/warmroute-checks.mjs](scripts/warmroute-checks.mjs) | Supplied reference sweep and HTTP acceptance cases |

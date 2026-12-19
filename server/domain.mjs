@@ -1,6 +1,9 @@
 export const ITEMS = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 export const PRIORITIES = ['Urgent', 'High', 'Normal'];
 
+const MAX_ACTIVITY = 60;
+const MAX_APPLIED = 240;
+
 export class DomainError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -552,11 +555,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
 
   next.version += 1;
   next.updatedAt = now;
-  next.applied = [command.id, ...next.applied];
+  // The retained history is bounded so a long-lived drive never fills the single stored document.
+  next.applied = [command.id, ...next.applied].slice(0, MAX_APPLIED);
   next.activity = [{ id: command.id, kind: command.type, message, at: now,
     requestId: command.requestId || workspace.pickups.find(p=>p.id===command.targetId)?.requestId || null,
     actor: command.actor || 'demo', role: command.role || 'demo', target: command.targetId || command.id,
-    stockId: command.stockId || workspace.pickups.find(p=>p.id===command.targetId)?.stockId || null }, ...next.activity];
+    stockId: command.stockId || workspace.pickups.find(p=>p.id===command.targetId)?.stockId || null }, ...next.activity].slice(0, MAX_ACTIVITY);
   return next;
 }
 
