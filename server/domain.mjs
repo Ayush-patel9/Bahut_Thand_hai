@@ -52,6 +52,7 @@ function counts(workspace) {
   for (const pickup of workspace.pickups) {
     if (pickup.status === 'released') continue;
     stockUsed.set(pickup.stockId, (stockUsed.get(pickup.stockId) ?? 0) + pickup.quantity - (pickup.returned ?? 0));
+    if (['return_due','returned_to_source'].includes(pickup.status)) continue;
     const covered = pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : pickup.quantity;
     requestUsed.set(pickup.requestId, (requestUsed.get(pickup.requestId) ?? 0) + covered);
     if (pickup.status === 'delivered') {
@@ -130,7 +131,7 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
   const { stockUsed, requestUsed, delivered } = counts(workspace);
   const pickups = workspace.pickups.map((entry) => ({
     ...entry, missed: missedPickup(entry, now),
-    unaccounted: entry.status === 'delivered' ? entry.quantity - (entry.received ?? entry.quantity) - (entry.returned ?? 0) : 0,
+    unaccounted: entry.status === 'return_due' ? entry.quantity - entry.returned : entry.status === 'delivered' ? entry.quantity - (entry.received ?? entry.quantity) - (entry.returned ?? 0) : 0,
   }));
   const pickupsByRequest = new Map();
   for (const pickup of pickups) {
@@ -216,13 +217,20 @@ const transitions = {
   release: { from: 'claimed', to: 'released', verb: 'released', prep: 'for' },
 };
 
-export function applyCommand(workspace, command, now) {
+export function applyCommand(workspace, command, now, extraIds = []) {
   if (workspace.applied.includes(command.id)) return workspace;
+  if (workspace.pickups.some(p => p.revision && p.revision.previousId === command.targetId)) {
+    throw new DomainError('This delivery was changed. Refresh and use the new legs.',409);
+  }
+  checkId(workspace,command.id);
   const next = structuredClone(workspace);
   const metrics = counts(next);
   let message;
 
   switch (command.type) {
+    case 'revise-run':
+      message = reviseRun(next, command, now, extraIds);
+      break;
     case 'add-stock':
     case 'add-request': {
       const isStock = command.type === 'add-stock';
@@ -248,6 +256,11 @@ export function applyCommand(workspace, command, now) {
     case 'edit-request': {
       const isStock = command.type === 'edit-stock';
       const entry = findRow(isStock ? next.stock : next.requests, command.targetId, 'The entry');
+      const revised = !isStock && next.pickups.some(p => p.revision &&
+        (p.requestId === entry.id || p.revision.fromRequestId === entry.id));
+      if ((revised || command.planVersion !== undefined) && command.planVersion !== workspace.version) {
+        throw new DomainError('Request changed. Refresh and reopen the edit form.',409);
+      }
       const used = (isStock ? metrics.stockUsed : metrics.requestUsed).get(entry.id) ?? 0;
       const amount = quantity(command.quantity, 0);
       if (amount < used) throw new DomainError(`At least ${used} items are already committed or delivered.`, 409);
@@ -285,11 +298,7 @@ export function applyCommand(workspace, command, now) {
             : 'This pickup is no longer in the delivery plan.', 409);
         }
       }
-      if (next.pickups.length >= 180) {
-        const releasedIndex = next.pickups.findLastIndex((pickup) => pickup.status === 'released');
-        if (releasedIndex < 0) throw new DomainError('This workspace has reached its pickup limit.', 409);
-        next.pickups.splice(releasedIndex, 1);
-      }
+      makeSpace(next.pickups,1);
       next.pickups.unshift({
         id: command.id, stockId: source.id, requestId: request.id, quantity: amount,
         volunteer, status: 'claimed', updatedAt: now, pickupBy,
@@ -329,15 +338,20 @@ export function applyCommand(workspace, command, now) {
     }
     case 'return-items': {
       const pickup = findRow(next.pickups, command.targetId, 'Pickup');
-      if (pickup.status !== 'delivered' || pickup.received === undefined) throw new DomainError('This delivery has no items to return.', 409);
+      const back = ['return_due','returned_to_source'].includes(pickup.status);
+      if (!back && (pickup.status !== 'delivered' || pickup.received === undefined)) throw new DomainError('This delivery has no items to return.', 409);
       const totalReturned = quantity(command.totalReturned, 1);
       const alreadyReturned = pickup.returned ?? 0;
       if (totalReturned === alreadyReturned) return workspace;
-      if (totalReturned < alreadyReturned || totalReturned > pickup.quantity - pickup.received) {
+      if (totalReturned < alreadyReturned || totalReturned > pickup.quantity - (pickup.received ?? 0)) {
         throw new DomainError('The return total has changed or is too high. Check the current pickup.', 409);
       }
       const source = findRow(next.stock, pickup.stockId, 'Collection point stock');
       pickup.returned = totalReturned;
+      if (back) {
+        pickup.updatedAt = now;
+        if (totalReturned === pickup.quantity) pickup.status = 'returned_to_source';
+      }
       message = `${source.name} received ${totalReturned - alreadyReturned} returned ${source.item.toLowerCase()}.`;
       break;
     }
@@ -361,4 +375,72 @@ export function applyCommand(workspace, command, now) {
   next.applied = [command.id, ...next.applied].slice(0, 240);
   next.activity = [{ id: command.id, kind: command.type, message, at: now }, ...next.activity].slice(0, 60);
   return next;
+}
+
+export function splitLoad(q, delivered, reserved, total, room) {
+  const keep = total - (delivered + reserved - q);
+  if (keep < 0 || keep >= q) return null;
+  const send = Math.min(q - keep, room);
+  return { keep, send, back: q - keep - send };
+}
+
+export function alternateFor(source, target) {
+  const same = key => source[key].trim().toLowerCase() === target[key].trim().toLowerCase();
+  return target.id !== source.id && target.item === source.item && target.remaining > 0 && !(same('name') && same('area'));
+}
+
+function makeSpace(pickups, count) {
+  while (pickups.length + count > 180) {
+    const index = pickups.findLastIndex(p => p.status === 'released');
+    if (index < 0) throw new DomainError('This workspace has reached its pickup limit.', 409);
+    pickups.splice(index, 1);
+  }
+}
+
+function reviseRun(next, command, now, extraIds) {
+  const fields = ['id','type','targetId','sourceTotal','toRequestId','confirmed','planVersion'];
+  const {id, targetId, sourceTotal, toRequestId, confirmed, planVersion} = command;
+  if (Object.keys(command).some(key => !fields.includes(key)) || confirmed !== true ||
+      !Number.isSafeInteger(planVersion) || planVersion < 1 || typeof targetId !== 'string' || !targetId ||
+      (toRequestId !== null && (typeof toRequestId !== 'string' || !toRequestId))) {
+    throw new DomainError('Review the load and confirm all destinations.');
+  }
+  quantity(sourceTotal, 0);
+  if (planVersion !== next.version) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
+  const parent = findRow(next.pickups, targetId, 'Pickup');
+  if (parent.status !== 'in_transit' || parent.revision) throw new DomainError('Choose an unchanged collected pickup.',409);
+  const view = workspaceView(next, undefined, now);
+  const source = findRow(view.requests, parent.requestId, 'Original shelter');
+  const target = toRequestId === null ? null : findRow(view.requests, toRequestId, 'Alternate shelter');
+  if (target && !alternateFor(source,target)) throw new DomainError('Choose a different shelter with room for this item.',409);
+  const split = splitLoad(parent.quantity, source.delivered, source.reserved, sourceTotal, target?.remaining ?? 0);
+  if (!split) throw new DomainError('Minimum total is ' + (source.delivered + source.reserved - parent.quantity) + '. Use Edit for totals covering all commitments.',409);
+  const ids = [id, ...extraIds];
+  const legs = [];
+  for (const [leg, amount] of Object.entries(split)) {
+    if (!amount) continue;
+    const legId = ids[legs.length];
+    if (!legId || legs.some(p => p.id === legId) || (legs.length && next.applied.includes(legId))) {
+      throw new DomainError('Pickup ID conflict.',409);
+    }
+    checkId(next, legId);
+    legs.push({
+      ...parent, id: legId, requestId: leg === 'send' ? target.id : source.id,
+      quantity: amount, status: leg === 'back' ? 'return_due' : 'in_transit',
+      ...(leg === 'back' && {returned:0}), updatedAt: now,
+      revision: {changeId:id, previousId:parent.id, fromRequestId:source.id,
+        previousQuantity:parent.quantity, previousTotal:source.quantity, revisedTotal:sourceTotal, leg, at:now},
+    });
+  }
+  next.pickups.splice(next.pickups.indexOf(parent),1);
+  makeSpace(next.pickups,legs.length);
+  next.pickups.unshift(...legs);
+  findRow(next.requests,source.id,'Request').quantity = sourceTotal;
+  return `${parent.volunteer} · ${parent.quantity} ${source.item.toLowerCase()} · ${source.name} total ${source.quantity} → ${sourceTotal}. Keep ${split.keep}. ${target ? 'Send ' + split.send + ' to ' + target.name + '. ' : ''}Return ${split.back}.`;
+}
+
+function checkId(workspace,id) {
+  if ([...workspace.stock,...workspace.requests,...workspace.pickups].some(row => row.id === id || row.revision?.previousId === id)) {
+    throw new DomainError('Record ID already used. Refresh and retry.',409);
+  }
 }

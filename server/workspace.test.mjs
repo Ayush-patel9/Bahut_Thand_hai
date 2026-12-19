@@ -267,3 +267,44 @@ test('a shelter that received nothing still needs the whole pickup', () => {
   assert.equal(view.pickups.find((entry) => entry.id === 'p3').unaccounted, 12);
   assert.equal(view.stock.find((entry) => entry.id === 's3').available, 24);
 });
+
+import { splitLoad } from './domain.mjs';
+
+test('split production arithmetic agrees with the bounded reference', () => {
+  for (let q = 1; q <= 20; q++) {
+    for (let d = 0; d <= 4; d++) {
+      for (let other = 0; other <= 4; other++) {
+        for (let t = 0; t <= d + other + q + 1; t++) {
+          for (let room = 0; room <= 20; room++) {
+            const keep = t - d - other;
+            const send = Math.min(room, q - keep);
+            assert.deepEqual(splitLoad(q, d, q + other, t, room),
+              keep < 0 || keep >= q ? null : {keep, send, back:q - keep - send});
+          }
+        }
+      }
+    }
+  }
+});
+
+async function sweaterRun() {
+  const {id} = await newDemo();
+  const pickupBy = new Date(Date.now() + 1800000).toISOString();
+  const claim = command('claim', {stockId:'s4',requestId:'n4',quantity:14, volunteer:'Riya', pickupBy});
+  await action(id, claim);
+  await action(id, command('claim',{...claim,id:randomUUID(),requestId:'n5',quantity:10,volunteer:'Dev'}));
+  await action(id, command('collect',{targetId:claim.id}));
+  const revise = command('revise-run',{targetId:claim.id,sourceTotal:6,toRequestId:'n5',confirmed:true,planVersion:4});
+  return {id,revise};
+}
+
+for (const rival of ['deliver','revise-run']) {
+  test('revision competes atomically with ' + rival,async()=>{
+    const {id,revise}=await sweaterRun();
+    const adapter=simultaneousReads();
+    const other=rival==='deliver'?command('deliver',{targetId:revise.targetId}):{...revise,id:randomUUID()};
+    const results=await Promise.all([revise,other].map(c=>action(id,c,adapter)));
+    assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,409]);
+    assert.equal((await store.get(id)).version,5);
+  });
+}

@@ -52,10 +52,15 @@ export async function api({ method, path, body = '' }, store) {
     if (typeof command.id !== 'string' || !UUID.test(command.id)) {
       throw new DomainError('A valid action ID is required.');
     }
+    const ids = command.type === 'revise-run' ? [randomUUID(), randomUUID()] : [];
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const workspace = await store.get(id);
       if (!workspace) throw new DomainError('Workspace not found.', 404);
-      const next = applyCommand(workspace, command, new Date().toISOString());
+      const next = applyCommand(workspace, command, new Date().toISOString(), ids);
+      // Leave headroom for the wrapper, attribute names and nested document overhead.
+      if (next !== workspace && Buffer.byteLength(JSON.stringify(next)) > 350000) {
+        throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
+      }
       if (next === workspace || await store.put(id, next, workspace.version)) {
         return json(200, { workspace: workspaceView(next, store.mode) });
       }
