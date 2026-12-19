@@ -52,6 +52,7 @@ function useWorkspace() {
   const [loadError, setLoadError] = useState(null);
 
   const generation=useRef(0);
+  const [offline,setOffline]=useState(false);
   async function load() {
     const current=++generation.current;
     setSession(null);
@@ -71,6 +72,7 @@ function useWorkspace() {
   }
 
   function save(id, workspace) {
+    setOffline(false);
     setSession({ id, workspace });
     localStorage.setItem('warmroute-workspace', id);
     window.history.replaceState(null, '', `#workspace=${encodeURIComponent(id)}`);
@@ -86,20 +88,23 @@ function useWorkspace() {
 
   async function refresh(id) {
     const data = await request(workspacePath(id));
+    setOffline(false);
     update(id, data.workspace);
     return data.workspace;
   }
 
   useEffect(() => {
     load();
-    window.addEventListener('hashchange', load);
-    return () => window.removeEventListener('hashchange', load);
+    // Remount the whole session so a pending command can never reopen its dialog in another drive.
+    const switchDrive = () => window.location.reload();
+    window.addEventListener('hashchange', switchDrive);
+    return () => window.removeEventListener('hashchange', switchDrive);
   }, []);
 
   useEffect(() => {
     if (!session?.id) return;
     const fetchLatest = () => {
-      if (document.visibilityState === 'visible') refresh(session.id).catch(() => {});
+      if (document.visibilityState === 'visible') refresh(session.id).catch(() => setOffline(true));
     };
     window.addEventListener("focus",fetchLatest);
     const timer = window.setInterval(fetchLatest, 15_000);
@@ -111,7 +116,7 @@ function useWorkspace() {
     };
   }, [session?.id]);
 
-  return { session, loadError, load, save, update, refresh };
+  return { session, loadError, load, save, update, refresh,offline };
 }
 
 function exportCsv(workspace) {
@@ -176,8 +181,12 @@ function Sidebar({ page, go, session, open, mobile, setMobile }) {
   );
 }
 
+function timingKey(workspace) {
+  return JSON.stringify(workspace.requests.map(r=>[r.id,r.overdue,r.planned]));
+}
+
 function App() {
-  const { session, loadError, load, save, update, refresh } = useWorkspace();
+  const { session, loadError, load, save, update, refresh,offline } = useWorkspace();
   const [page, setPage] = useState('overview');
   const [modal, setModal] = useState(null);
   const [menu, setMenu] = useState(false);
@@ -201,7 +210,7 @@ function App() {
     setDialogError('');
     setRaceResults(null);
     setMenu(false);
-    setModal({planVersion:session.workspace.version,...value});
+    setModal({planVersion:session.workspace.version,timing:timingKey(session.workspace),...value});
   }
 
   function close() {
@@ -222,11 +231,13 @@ function App() {
   }
 
   function sendCommand(command) {
-    return request(`${workspacePath(session.id)}/actions`, { id: crypto.randomUUID(), ...command });
+    return request(`${workspacePath(session.id)}/actions`, command.id ? command : {...command,id:crypto.randomUUID()});
   }
 
   async function submit(command, success, inDialog = true) {
-    const payload={id:crypto.randomUUID(),...command};
+    const payload=command.id ? command : {...command,id:crypto.randomUUID()};
+    const saved=state=>state?.activity.some(event=>event.id===payload.id) ||
+      state?.pickups.some(p=>p.revision?.changeId===payload.id || p.id===payload.id);
     const finish=state=>{
       update(session.id,state);
       if(command.type==='revise-run'){
@@ -237,24 +248,24 @@ function App() {
     };
     await act(async () => {
       try {
-        if(command.type==='revise-run' && command.id){
+        if(command.id){
           const state=await refresh(session.id);
-          if(state.pickups.some(p=>p.revision?.changeId===payload.id))return finish(state);
+          if(saved(state))return finish(state);
         }
         const result = await sendCommand(payload);
         finish(result.workspace);
       } catch (error) {
-        if(command.type==='revise-run' && (!error.status || error.status>=500)){
+        if(!error.status || error.status>=500 || error.status===200){
           const state=await refresh(session.id).catch(()=>null);
-          if(state?.pickups.some(p=>p.revision?.changeId===payload.id))return finish(state);
-          open({kind:'retry',payload});
+          if(saved(state))return finish(state);
+          open({kind:'retry',payload,original:modal,success});
           return;
         }
         const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);
         if (error.status === 409) {
           const fresh=await refresh(session.id).catch(()=>null);
           if(fresh && ['claim','claim-reopened'].includes(command.type)){
-            open({...modal,kind:'offer',reason:error.message});
+            open({...(modal.original??modal),kind:'offer',reason:error.message});
             return;
           }
         }
@@ -271,7 +282,7 @@ function App() {
       const results = await Promise.all(['Volunteer A', 'Volunteer B'].map(async (volunteer) => {
         try {
           const command = pickup
-            ? { type: 'claim-reopened', targetId: pickup.id }
+            ? { type: 'claim-reopened', targetId: pickup.id,planVersion }
             : { type: 'claim', stockId: match.stockId, requestId: match.requestId, quantity: match.quantity, planVersion };
           const result = await sendCommand({ ...command, volunteer, pickupBy });
           update(session.id, result.workspace);
@@ -332,13 +343,14 @@ function App() {
     setModal(null);
     setToast(null);
     setPage('overview');
+    setFocus(null);
   },[session?.id]);
   useEffect(()=>{
-    if(['revise','draft','preview'].includes(modal?.kind) && workspace && modal.planVersion!==workspace.version){
+    if(['revise','draft','preview'].includes(modal?.kind) && workspace && (modal.planVersion!==workspace.version || modal.timing!==timingKey(workspace)) && !busy){
       close();
       setToast({message:'Plan changed. Reopen the action to review current quantities.',error:true});
     }
-  },[workspace,modal]);
+  },[workspace,modal,busy]);
   const workspaceTitle = pages.find((item) => item.id === page).title;
   return (
     <>
@@ -367,13 +379,14 @@ function App() {
           </div>}
         </header>
         <main id="main-content" className="content" tabIndex={-1}>
+          {workspace && offline && <ErrorMessage message="Refresh failed. Check your connection and refresh before acting."/>}
           {!workspace && <section className="panel loading-state" aria-live="polite">
             <IconBox icon={Snowflake} size={23} />
             <h1>{loadError ? 'Workspace unavailable' : 'Opening WarmRoute…'}</h1>
             <ErrorMessage message={loadError?.message} />
             {loadError && <div className="loading-actions"><Button onClick={load}>Try again</Button><Button variant="primary" disabled={busy} onClick={() => create('demo')}>Open a fresh demo</Button></div>}
           </section>}
-          {workspace && page === 'overview' && <Dashboard workspace={workspace} go={go} open={open} />}
+          {workspace && page === 'overview' && <Dashboard key={session.id} workspace={workspace} go={go} open={open} />}
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
             <Registry focus={focus} key={page+JSON.stringify(focus)} type={page} workspace={workspace} go={go} open={open} busy={busy}
               perform={(type, pickup) => submit({ type, targetId: pickup.id }, {
@@ -391,9 +404,10 @@ function App() {
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
-      {workspace && modal?.kind==='retry' && <Dialog title="Delivery status uncertain" onClose={close} busy={busy}>
-        <p>Check the saved delivery before retrying the same change.</p>
-        <Button disabled={busy} onClick={()=>submit(modal.payload,'Delivery reconciled.')}>Check and retry</Button>
+      {workspace && modal?.kind==='retry' && <Dialog title="Update status uncertain" onClose={close} busy={busy}>
+        <p>The connection failed. Check the saved workspace and retry this exact update.</p>
+        <ErrorMessage message={dialogError}/>
+        <Button disabled={busy} onClick={()=>submit(modal.payload,modal.success)}>Check and retry</Button>
       </Dialog>}
       {workspace && modal?.kind==='handoff' && <Dialog title="Delivery changed" onClose={close}>
         <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===modal.changeId)} copy/>

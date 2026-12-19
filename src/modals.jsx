@@ -93,7 +93,7 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
         if (!pickupBy) return;
         const details = { volunteer: form.elements.volunteer.value, pickupBy };
         const command = pickup
-          ? { type: 'claim-reopened', targetId: pickup.id, ...details }
+          ? { type: 'claim-reopened', targetId: pickup.id, planVersion, ...details }
           : { type: 'claim', stockId: match.stockId, requestId: match.requestId, planVersion, quantity: Number(form.elements.quantity.value), ...details };
         submit(command, pickup ? 'Replacement pickup confirmed.' : 'Pickup claimed.');
       }}>

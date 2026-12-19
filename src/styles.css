@@ -314,3 +314,13 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .match-footer { flex-wrap:wrap; }
 .match-footer .select-wrap { max-width:100%; min-width:0; }
 .match-footer select { max-width:100%; text-overflow:ellipsis; }
+@media (min-width:681px) and (max-width:960px) {
+  .hero p { max-width:76%; }
+  .storage-card small { white-space:normal; }
+  .storage-card > svg { display:none; }
+}
+.pickup-row { border-bottom:1px solid var(--line); }
+.records-list > li:not(:last-child) > .pickup-row { border-bottom:1px solid var(--line); }
+.item-line .button:disabled { opacity:1; color:var(--muted); }
+.breakdown .item-line .button:not(:disabled):hover { background:#eae1fc; }
+.dialog-body .choices label { cursor:pointer; }

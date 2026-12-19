@@ -1,43 +1,73 @@
-import {workspaceView} from '../server/domain.mjs';
+import { workspaceView } from '../server/domain.mjs';
 
-export function totals(workspace,item) {
-  const requests=workspace.requests.filter(r=>r.item===item);
-  const pending=workspace.pickups.filter(p=>p.unaccounted && workspace.stock.some(s=>s.id===p.stockId && s.item===item));
+export function totals(workspace, item) {
+  const requests = workspace.requests.filter((r) => r.item === item);
+  const pending = workspace.pickups.filter(
+    (p) => p.unaccounted && workspace.stock.some((s) => s.id === p.stockId && s.item === item),
+  );
   return {
-    gap: requests.reduce((n,r)=>n+r.remaining-r.planned,0),
-    ready: requests.reduce((n,r)=>n+r.planned,0),
-    help: requests.reduce((n,r)=>n+r.needsVolunteer,0),
-    pending: pending.reduce((n,p)=>n+p.unaccounted,0),
+    gap: requests.reduce((n, r) => n + r.remaining - r.planned, 0),
+    ready: requests.reduce((n, r) => n + r.planned, 0),
+    help: requests.reduce((n, r) => n + r.needsVolunteer, 0),
+    pending: pending.reduce((n, p) => n + p.unaccounted, 0),
   };
 }
 
-export function units(item,n) {
-  return n+' '+(n===1?item.slice(0,-1):item).toLowerCase();
+export function units(item, n) {
+  return n + ' ' + (n === 1 ? item.slice(0, -1) : item).toLowerCase();
 }
 
-export function draft(workspace,item,point) {
-  const {gap,pending}=totals(workspace,item);
-  if(!gap)return '';
-  return 'Our drive still needs '+units(item,gap)+'. '+(pending?'Check '+units(item,pending)+' awaiting return first. ':'')+
-    (point?'Collection point: '+point+'. ':'')+'Please confirm with the coordinator before bringing supplies. Checked '+new Date(workspace.checkedAt).toLocaleString('en-IN')+'.';
+export function draft(workspace, item, point) {
+  const { gap, pending } = totals(workspace, item);
+  if (!gap) return '';
+  return (
+    'Our drive still needs ' +
+    units(item, gap) +
+    '. ' +
+    (pending ? 'Check ' + units(item, pending) + ' awaiting return first. ' : '') +
+    (point ? 'Collection point: ' + point + '. ' : '') +
+    'Please confirm with the coordinator before bringing supplies. Checked ' +
+    new Date(workspace.checkedAt).toLocaleString('en-IN') +
+    '.'
+  );
 }
 
-export function previewStock(workspace,id,extra) {
-  const source=workspace.stock.find(s=>s.id===id);
-  if(!source || !Number.isInteger(extra) || extra<1 || source.quantity+extra>999)return null;
-  const stock=workspace.stock.map(s=>s===source?{...s,quantity:s.quantity+extra}:s);
-  return workspaceView({...workspace,stock},workspace.storage,workspace.checkedAt);
+export function previewStock(workspace, id, extra) {
+  const source = workspace.stock.find((s) => s.id === id);
+  if (!source || !Number.isInteger(extra) || extra < 1 || source.quantity + extra > 999) return null;
+  const stock = workspace.stock.map((s) => (s === source ? { ...s, quantity: s.quantity + extra } : s));
+  return workspaceView({ ...workspace, stock }, workspace.storage, workspace.checkedAt);
 }
 
-export function nextTask(workspace,failed) {
-  const item=failed.match.request.item;
-  const eligible=r=>r.item===item && (!r.neededBy || r.neededBy<=workspace.checkedAt || Date.parse(r.neededBy)-Date.parse(workspace.checkedAt)>60000);
-  const pickup=workspace.pickups.find(p=>p.status==='open' && p.id!==failed.pickup?.id &&
-    eligible(workspace.requests.find(r=>r.id===p.requestId)));
-  const row=pickup??workspace.matches.find(m=>
-    (m.stockId!==failed.match.source.id || m.requestId!==failed.match.request.id) &&
-    eligible(workspace.requests.find(r=>r.id===m.requestId)));
-  if(!row)return null;
-  return {kind:'claim',pickup,planVersion:workspace.version,match:{...row,
-    source:workspace.stock.find(s=>s.id===row.stockId),request:workspace.requests.find(r=>r.id===row.requestId)}};
+export function nextTask(workspace, failed) {
+  const item = failed.match.request.item;
+  const eligible = (r) =>
+    r.item === item &&
+    (!r.neededBy ||
+      r.neededBy <= workspace.checkedAt ||
+      Date.parse(r.neededBy) - Date.parse(workspace.checkedAt) > 60000);
+  const pickup = workspace.pickups.find(
+    (p) =>
+      p.status === 'open' &&
+      p.id !== failed.pickup?.id &&
+      eligible(workspace.requests.find((r) => r.id === p.requestId)),
+  );
+  const row =
+    pickup ??
+    workspace.matches.find(
+      (m) =>
+        (m.stockId !== failed.match.source.id || m.requestId !== failed.match.request.id) &&
+        eligible(workspace.requests.find((r) => r.id === m.requestId)),
+    );
+  if (!row) return null;
+  return {
+    kind: 'claim',
+    pickup,
+    planVersion: workspace.version,
+    match: {
+      ...row,
+      source: workspace.stock.find((s) => s.id === row.stockId),
+      request: workspace.requests.find((r) => r.id === row.requestId),
+    },
+  };
 }
