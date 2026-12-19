@@ -277,7 +277,9 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
       </div>}
       <div className="workspace-actions">
         {workspace.allowBlank!==false && <Button icon={PackagePlus} onClick={() => create('empty')} disabled={busy}>{t("New blank workspace")}</Button>}
-        <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>{t("New demo")}</Button>
+        <Button onClick={() => create('story')} disabled={busy}>{t("The 20-blanket story")}</Button>
+        <Button onClick={() => create('own')} disabled={busy}>{t("Start my own drive")}</Button>
+        <Button icon={FlaskConical} onClick={() => create('demo')} disabled={busy}>{t("Bigger sample drive")}</Button>
         <Button onClick={()=>create('replay')} disabled={busy}>{t("60-blanket demo")}</Button>
         <Button onClick={()=>create('history')} disabled={busy}>{t("4-week sample history")}</Button>
       </div>

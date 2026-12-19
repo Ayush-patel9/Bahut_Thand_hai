@@ -10,8 +10,17 @@ import {
   ArrowUpRight, Bell, Building2, ChartColumn, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
   LayoutGrid, Link2, Menu, Package, Plus, ShieldAlert, Snowflake, Truck, Users, X,
 } from 'lucide-react';
-import '@fontsource-variable/manrope';
+import '@fontsource-variable/anek-latin';
+import '@fontsource-variable/anek-devanagari';
+import '@fontsource-variable/anek-bangla';
 import './styles.css';
+import './statement.css';
+import { Tonight } from './Tonight.jsx';
+import { Passbook } from './Passbook.jsx';
+import { RunCard } from './RunCard.jsx';
+import { ReceiveCard } from './ReceiveCard.jsx';
+import { Dare } from './Dare.jsx';
+import { placesFor, simpleDrive } from './features.mjs';
 import { Activity, Dashboard, Registry } from './views.jsx';
 import { CorrectionDialog, Incidents, ReportDialog, ResolveDialog } from './Incidents.jsx';
 import { ImportDialog, ArchiveDialog, CatalogDialog } from './Records.jsx';
@@ -24,6 +33,12 @@ import { LanguageSwitcher, useLanguage } from './Language.jsx';
 const Analytics = lazy(() => import('./Analytics.jsx'));
 
 const pages = [
+  { id: 'tonight', title: msg('Tonight'), icon: Snowflake },
+  { id: 'runs', title: msg('Runs'), icon: Truck },
+  { id: 'passbook', title: msg('Passbook'), icon: ClipboardList },
+  { id: 'shelf', title: msg('Stock'), icon: Package },
+  { id: 'run', title: msg('Run'), icon: Truck },
+  { id: 'receive', title: msg('Receive'), icon: Building2 },
   { id: 'overview', title: msg('Overview'), icon: LayoutGrid },
   { id: 'stock', title: msg('Collection points'), icon: Package },
   { id: 'requests', title: msg('Shelter requests'), icon: Building2 },
@@ -66,7 +81,7 @@ function currentId() {
   return hash.get('workspace') || localStorage.getItem('warmroute-workspace');
 }
 
-function useWorkspace() {
+function useWorkspace(landing) {
   const [session, setSession] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
@@ -77,7 +92,13 @@ function useWorkspace() {
     setSession(null);
     setLoadError(null);
     try {
-      const id = currentId();
+      const query = new URLSearchParams(location.search);
+      const fresh = query.get('new');
+      const hash = new URLSearchParams(location.hash.slice(1));
+      // A shared run or receive link opens straight on that card.
+      if (hash.get('run')) landing.current = { page: 'run', focus: hash.get('run') };
+      else if (hash.get('receive')) landing.current = { page: 'receive', focus: hash.get('receive') };
+      const id = fresh ? null : currentId();
       if (id) {
         const key = new URLSearchParams(location.hash.slice(1)).get('key');
         if (key) {
@@ -88,7 +109,9 @@ function useWorkspace() {
         const { workspace } = await request(workspacePath(id));
         if(current===generation.current)save(id, workspace);
       } else {
-        const result = await request('/api/workspaces', { mode: 'demo' });
+        // A first visit (or ?new=story) opens the guided 20-blanket story; ?new=demo opens the bigger sample.
+        const mode = ['story', 'demo', 'own', 'history', 'replay'].includes(fresh) ? fresh : 'story';
+        const result = await request('/api/workspaces', { mode });
         if(current===generation.current)save(result.id, result.workspace);
       }
     } catch (error) {
@@ -111,7 +134,7 @@ function useWorkspace() {
     setSession({ id, workspace });
     localStorage.setItem('warmroute-workspace', id);
     rememberDrive(id, workspace);
-    window.history.replaceState(null, '', `#workspace=${encodeURIComponent(id)}`);
+    window.history.replaceState(null, '', `${location.pathname}#workspace=${encodeURIComponent(id)}`);
   }
 
   function update(id, workspace) {
@@ -221,7 +244,7 @@ function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
         </button>
         <nav aria-label={t("Main navigation")}>
           <p>{t("WORKSPACE")}</p>
-          {pages.filter(({ id }) => (id !== 'notifications' || (workspace && workspace.member.role !== 'demo')) && (id !== 'people' || workspace?.member.role === 'coordinator') && (id !== 'analytics' || ['coordinator', 'demo'].includes(workspace?.member.role))).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
+          {(() => { const places = placesFor(workspace); return [...places.main, ...places.more]; })().map((id) => pages.find((entry) => entry.id === id)).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
             aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{t(title)}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={t('{count} unread', { count: unread })}>{unread}</span>}</button>)}
         </nav>
         {workspace && <div className="sidebar-bottom">
@@ -236,13 +259,57 @@ function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
   );
 }
 
+// The guided story and open drives: four places along the top (along the bottom on a phone) and a short More list.
+function Places({ page, go, workspace, open }) {
+  const { main, more } = placesFor(workspace);
+  const [menu, setMenu] = useState(false);
+  const title = (id) => t(pages.find((entry) => entry.id === id).title);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (event) => { if (!ref.current?.contains(event.target)) setMenu(false); };
+    const key = (event) => { if (event.key === 'Escape') setMenu(false); };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', key); };
+  }, [menu]);
+  return (
+    <nav className="places" aria-label={t('Main navigation')}>
+      {main.map((id) => <button key={id} type="button" className="place" aria-current={id === page || (id === 'runs' && page === 'run') ? 'page' : undefined} onClick={() => go(id)}>{title(id)}</button>)}
+      <div className="more-menu" ref={ref}>
+        <button type="button" className="place" aria-expanded={menu} aria-current={more.includes(page) ? 'page' : undefined} onClick={() => setMenu(!menu)}>{t('More…')}</button>
+        {menu && <div className="dropdown more-dropdown">
+          {more.map((id) => <button key={id} type="button" onClick={() => { setMenu(false); go(id); }}>{title(id)}</button>)}
+          <button type="button" onClick={() => { setMenu(false); open({ kind: 'workspace' }); }}>{t('Other drives')}</button>
+        </div>}
+      </div>
+    </nav>
+  );
+}
+
+// Stock: what is on the shelf, and which shelters are asking.
+function Shelf({ registry }) {
+  const [tab, setTab] = useState('stock');
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label={t('Stock')}>
+        <button type="button" role="tab" aria-selected={tab === 'stock'} onClick={() => setTab('stock')}>{t('On the shelf')}</button>
+        <button type="button" role="tab" aria-selected={tab === 'requests'} onClick={() => setTab('requests')}>{t('Shelters asking')}</button>
+      </div>
+      <div role="tabpanel">{registry(tab)}</div>
+    </>
+  );
+}
+
 function timingKey(workspace) {
   return JSON.stringify(workspace.requests.map(r=>[r.id,r.overdue,r.planned]));
 }
 
 function App() {
   useLanguage();
-  const { session, loadError, load, save, update, refresh,offline } = useWorkspace();
+  // The page to show once a drive has loaded (the sample history opens on Analytics, a run link on its card).
+  const landing = useRef(null);
+  const { session, loadError, load, save, update, refresh,offline } = useWorkspace(landing);
   const [pending,setPending]=useState(null);
   useEffect(()=>{setPending(JSON.parse(sessionStorage.getItem('pending-'+session?.id)||'null'));},[session?.id]);
   const [page, setPage] = useState('overview');
@@ -257,8 +324,6 @@ function App() {
   const inFlight = useRef(false);
 
   const [focus,setFocus]=useState(null);
-  // The page to show once a newly created drive has loaded (the sample history opens on Analytics).
-  const landing = useRef(null);
   function go(id,selection=null) {
     setFocus(selection);
     setPage(id);
@@ -292,6 +357,13 @@ function App() {
 
   function sendCommand(command) {
     return request(`${workspacePath(session.id)}/actions`, command.id ? command : {...command,id:crypto.randomUUID()});
+  }
+
+  // For the cards and the story: send one action, show the result, and hand it back (or the error) to the caller.
+  async function perform(command) {
+    const result = await sendCommand(command.id ? command : { ...command, id: crypto.randomUUID() });
+    update(session.id, result.workspace);
+    return result.workspace;
   }
 
   async function submit(command, success, inDialog = true) {
@@ -385,11 +457,12 @@ function App() {
       try {
         const result = await request('/api/workspaces', { mode });
         if(result.key) sessionStorage.setItem('access-'+result.id,result.key);
-        if (mode === 'history') landing.current = 'analytics';
+        landing.current = { page: mode === 'history' ? 'analytics' : ['story', 'own'].includes(mode) ? 'tonight' : 'overview' };
         save(result.id, result.workspace);
         close();
-        go(mode === 'history' ? 'analytics' : 'overview');
-        setToast({ message: mode === 'history' ? msg('Sample history ready. Its figures are synthetic.') : mode !== 'empty' ? msg('New demo ready.') : msg('Blank workspace created.') });
+        go(landing.current.page);
+        setToast({ message: mode === 'history' ? msg('Sample history ready. Its figures are synthetic.') : mode === 'own' ? msg('Your drive is ready. Anyone with this link can edit it.')
+          : mode === 'story' ? msg('A fresh story is ready.') : mode !== 'empty' ? msg('New demo ready.') : msg('Blank workspace created.') });
       } catch (error) {
         if (session) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
@@ -420,9 +493,9 @@ function App() {
   useEffect(()=>{
     setModal(null);
     setToast(null);
-    setPage(landing.current ?? 'overview');
+    setPage(landing.current?.page ?? (simpleDrive(session?.workspace) ? 'tonight' : 'overview'));
+    setFocus(landing.current?.focus ?? null);
     landing.current = null;
-    setFocus(null);
   },[session?.id]);
   useEffect(()=>{
     if(['revise','draft','preview'].includes(modal?.kind) && workspace && (modal.planVersion!==workspace.version || modal.timing!==timingKey(workspace)) && !busy){
@@ -431,19 +504,28 @@ function App() {
     }
   },[workspace,modal,busy]);
   const workspaceTitle = t(pages.find((item) => item.id === page).title);
+  const simple = simpleDrive(workspace);
+  const registryPerform = (type, pickup) => submit({ type, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
+    'accept-plan':msg('Route approved.'), 'decline-plan':msg('Proposal withdrawn. Load stays with driver.'),
+    release: msg('Pickup released. Stock is available again.'), collect: msg('Pickup marked as collected.'),
+    reopen: msg('Pickup reopened. The items are still set aside for the shelter.'), 'free-items': msg('Items returned to available stock.'),
+  }[type], false);
+  const registry = (type) => <Registry focus={focus} key={type+JSON.stringify(focus)} type={type} workspace={workspace} go={go} open={open} busy={busy}
+    perform={registryPerform} exportPickups={() => exportCsv(workspace)} />;
   return (
     <>
       <a className="skip-link" href="#main-content" onClick={(event) => {
         event.preventDefault();
         document.getElementById('main-content').focus();
       }}>{t("Skip to content")}</a>
-      <Sidebar page={page} go={go} session={session} open={open} mobile={mobile} setMobile={setMobile} unread={centre.data?.unread ?? 0} />
-      <div className="app-shell">
+      {!simple && <Sidebar page={page} go={go} session={session} open={open} mobile={mobile} setMobile={setMobile} unread={centre.data?.unread ?? 0} />}
+      <div className={`app-shell ${simple ? 'app-simple' : ''}`}>
         <header className="topbar">
-          <div className="breadcrumb">
+          {simple ? <div className="simple-brand"><Brand /></div> : <div className="breadcrumb">
             <button className="icon-button mobile-menu" type="button" aria-label={t("Open navigation")} onClick={() => setMobile(true)}><Menu size={21} /></button>
             <span>{t("Workspace")}</span><ChevronRight size={14} aria-hidden="true" /><strong>{workspaceTitle}</strong>
-          </div>
+          </div>}
+          {simple && <Places page={page} go={go} workspace={workspace} open={open} />}
           <LanguageSwitcher />
           {workspace && <div className="top-actions">
             {workspace.mode === 'demo' && <span className="demo-badge"><i /> {t("Demo data")}</span>}
@@ -470,15 +552,14 @@ function App() {
             {loadError && <div className="loading-actions"><Button onClick={load}>{t("Try again")}</Button><Button variant="primary" disabled={busy} onClick={() => create('demo')}>{t("Open a fresh demo")}</Button></div>}
           </section>}
           {workspace && page === 'overview' && <Dashboard key={session.id} workspace={workspace} go={go} open={open} />}
-          {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
-            <Registry focus={focus} key={page+JSON.stringify(focus)} type={page} workspace={workspace} go={go} open={open} busy={busy}
-              perform={(type, pickup) => submit({ type, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
-                'accept-plan':msg('Route approved.'), 'decline-plan':msg('Proposal withdrawn. Load stays with driver.'),
-                release: msg('Pickup released. Stock is available again.'), collect: msg('Pickup marked as collected.'),
-                reopen: msg('Pickup reopened. The items are still set aside for the shelter.'), 'free-items': msg('Items returned to available stock.'),
-              }[type], false)}
-              exportPickups={() => exportCsv(workspace)} />
-          )}
+          {workspace && ['stock', 'requests', 'pickups'].includes(page) && registry(page)}
+          {workspace && page === 'runs' && registry('pickups')}
+          {workspace && page === 'shelf' && <Shelf registry={registry} />}
+          {workspace && page === 'tonight' && <Tonight id={session.id} workspace={workspace} go={go} open={open} perform={perform} refresh={() => refresh(session.id)} busy={busy}
+            startOwn={() => create('own')} openDare={() => open({ kind: 'dare' })} />}
+          {workspace && page === 'passbook' && <Passbook id={session.id} workspace={workspace} go={go} />}
+          {workspace && page === 'run' && <RunCard id={session.id} workspace={workspace} runId={focus} perform={perform} busy={busy} go={go} />}
+          {workspace && page === 'receive' && <ReceiveCard workspace={workspace} requestId={focus} perform={perform} busy={busy} />}
           <Alerts workspace={workspace} id={session?.id}/>
           {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
           {workspace && page === 'incidents' && <Incidents workspace={workspace} open={open} busy={busy}
@@ -536,6 +617,7 @@ function App() {
       {workspace && modal?.kind==='offer' && <Dialog title={t("Check the updated plan")} description={modal.reason} onClose={close}>
         <Offer workspace={workspace} modal={modal} open={open}/>
       </Dialog>}
+      {workspace && modal?.kind === 'dare' && <Dare onClose={close} go={go} url={window.location.href} />}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
     </>
   );

@@ -21,7 +21,7 @@ try {
   const page = Buffer.from(html.body, 'base64').toString();
   const asset = page.match(/src="(\/assets\/[^"]+.js)"/)[1];
   assert.match((await call(asset)).headers['content-type'], /javascript/);
-  assert.equal((await call('/winter-donations.webp')).headers['content-type'], 'image/webp');
+  assert.equal((await call('/icon192.png')).headers['content-type'], 'image/png');
   const nonJson = await handler({ rawPath: '/api/workspaces', requestContext: { http: { method: 'POST' } } });
   assert.equal(nonJson.statusCode, 415);
   assert.equal((await call('/api/workspaces', { mode: 'empty' })).statusCode, 403);

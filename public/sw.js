@@ -1,13 +1,17 @@
-const cacheName='warmroute-shell-v1';
+const cacheName='warmroute-shell-v2';
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(cacheName);
   const html=await fetch('/',{cache:'reload'});
   const text=await html.clone().text();
-  await cache.addAll(['/app.webmanifest','/icon192.png','/icon512.png','/winter-donations.webp',
+  await cache.addAll(['/app.webmanifest','/icon192.png','/icon512.png',
     ...Array.from(text.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g),m=>m[1])]);
   await cache.put('/',html);
 })()));
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+// Drop shells from older releases, so a phone never mixes two versions of the app.
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  for(const name of await caches.keys())if(name.startsWith('warmroute-shell-')&&name!==cacheName)await caches.delete(name);
+  await self.clients.claim();
+})()));
 self.addEventListener('fetch',event=>{
   const url=new URL(event.request.url);
   if(event.request.method!=='GET'||url.origin!==location.origin||url.pathname.startsWith('/api/'))return;

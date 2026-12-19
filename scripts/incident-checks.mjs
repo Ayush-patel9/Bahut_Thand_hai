@@ -36,7 +36,7 @@ try {
     [...document.querySelectorAll('dialog')].every((d) => d.scrollWidth <= d.clientWidth + 1))).then((ok) => assert.ok(ok, 'overflow: ' + name));
 
   const p = await make(1280);
-  await p.goto(url);
+  await p.goto(url + '/?new=demo');
   await txt(p, 'Delivery plan').waitFor();
   await click(p, 'Pickups');
   const jar = '12 blankets';

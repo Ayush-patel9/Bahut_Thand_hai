@@ -13,7 +13,8 @@ const vendor = (id) => {
 
 export default defineConfig({
   plugins: [react()],
-  build: { rollupOptions: { output: { manualChunks: vendor } } },
+  // Fonts are always separate files: the content security policy does not allow data: fonts.
+  build: { assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined), rollupOptions: { output: { manualChunks: vendor } } },
   server: {
     host: '127.0.0.1',
     port: 5173,

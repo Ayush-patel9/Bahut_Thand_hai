@@ -71,7 +71,7 @@ try {
   {
     const p = await make(1280),
       b = await make(360);
-    await p.goto(url);
+    await p.goto(url + '/?new=demo');
     await txt(p, 'Delivery plan').waitFor();
     await shot(p, 'desktop');
     await b.goto(p.url());
@@ -177,7 +177,7 @@ try {
     };
     async function start() {
       await click(p, 'Share');
-      await click(p, 'New demo');
+      await click(p, 'Bigger sample drive');
       await p.locator('dialog').waitFor({ state: 'hidden' });
       await txt(p, 'Delivery plan').waitFor();
     }
@@ -206,7 +206,7 @@ try {
       await txt(p, 'Delivery changed').waitFor();
       await click(p, 'View pickups');
     }
-    await p.goto(url);
+    await p.goto(url + '/?new=demo');
     await txt(p, 'Delivery plan').waitFor();
     await shot(p, 'tablet');
     for (const [name, file] of [['Collection points','collection'], ['Shelter requests','requests'],

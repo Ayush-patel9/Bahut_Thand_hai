@@ -22,7 +22,7 @@ try {
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
   page.setDefaultTimeout(7000);
   await page.route('https://tile.openstreetmap.org/**',route=>route.abort());
-  await page.goto(origin);
+  await page.goto(origin + '/?new=demo');
   await page.getByRole('button',{name:'Dispatch',exact:true}).first().click();
   const panel=page.locator('.shortages');
   await panel.getByText('Mapped 76').waitFor();

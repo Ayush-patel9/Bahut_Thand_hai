@@ -118,7 +118,7 @@ try {
   await s.setViewportSize({ width: 390, height: 844 });
   assert.ok(await s.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const demo = await browser.newPage();
-  await demo.goto(url);
+  await demo.goto(url + '/?new=demo');
   await demo.getByRole('button', { name: 'Dispatch', exact: true }).first().waitFor();
   assert.equal(await demo.getByRole('button', { name: /^Notifications/ }).count(), 0, 'the public demo has no notification centre');
   assert.deepEqual(errors, []);

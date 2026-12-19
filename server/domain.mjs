@@ -301,7 +301,7 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
   const matches = planMatches(stock, requests, now);
 
   return {
-    mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
+    mode: workspace.mode, variant: workspace.variant ?? null, version: workspace.version, updatedAt: workspace.updatedAt, storage,
     checkedAt: now, pledges:workspace.pledges??[], stock, requests, matches, pickups, incidents: workspace.incidents ?? [],
     activity: workspace.activity, title: workspace.title ?? null, catalog: catalogView(workspace),
     imports: workspace.imports ?? [],
@@ -435,7 +435,8 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       break;
     case 'revise-run': {
       const {actor,role,...revision} = command;
-      if (!next.access) message = reviseRun(next, revision, now, extraIds);
+      // Demo drives apply a change at once. Private drives and the guided story wait for the driver's yes.
+      if (!next.access && next.variant !== 'story') message = reviseRun(next, revision, now, extraIds);
       else {
         const p = findRow(next.pickups,command.targetId,'Pickup');
         if (command.sourceTotal !== findRow(next.requests,p.requestId,'Request').quantity)

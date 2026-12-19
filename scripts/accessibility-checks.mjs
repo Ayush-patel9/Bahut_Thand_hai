@@ -185,7 +185,7 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(9000);
     await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
-    await page.goto(origin);
+    await page.goto(origin + '/?new=demo');
     await page.getByText(t('Delivery plan'), { exact: true }).first().waitFor();
     const focused = () => page.evaluate(() => { const e = document.activeElement; return { tag: e.tagName, name: e.getAttribute('aria-label') || e.innerText?.trim() || '', inDialog: !!e.closest('dialog'), id: e.id }; });
     // A modal dialog makes the page behind it inert: Tab cycles through the dialog and the browser's own controls, never the page.

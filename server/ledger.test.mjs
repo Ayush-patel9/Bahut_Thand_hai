@@ -63,9 +63,18 @@ test('the 20-blanket story writes exactly the passbook in the plan and tallies 2
   drive.apply({ id: randomUUID(), type: 'collect', targetId: claim.id }, now);
   assert.deepEqual(drive.lines.at(-1).moves, [{ stockId: blankets.id, from: `held:${claim.id}`, to: `road:${claim.id}`, units: 20 }]);
 
+  // Seva needs 12 now. In the story the change waits on the driver's phone: proposing it and changing the request
+  // move nothing; only the driver's yes splits the bag into two legs.
+  drive.apply({ id: randomUUID(), type: 'edit-request', targetId: seva.id, quantity: 12, priority: seva.priority, planVersion: drive.state.version }, now);
+  assert.deepEqual(drive.lines.at(-1).moves, [], 'changing what a shelter needs moves nothing');
   const change = { id: randomUUID(), type: 'revise-run', targetId: claim.id, sourceTotal: 12, toRequestId: ashaBlankets.id, confirmed: true, planVersion: drive.state.version };
   drive.apply(change, now);
-  const legs = drive.state.pickups.filter((p) => p.revision?.changeId === change.id);
+  assert.deepEqual(drive.lines.at(-1).moves, [], 'a proposal moves nothing until the driver answers');
+  const proposal = drive.state.pickups.find((p) => p.id === claim.id).proposal;
+  assert.ok(proposal, 'the change waits for the driver');
+  assert.deepEqual(holders(drive.state, blankets.id), { [`road:${claim.id}`]: 20 });
+  drive.apply({ id: randomUUID(), type: 'accept-plan', targetId: claim.id, proposalId: proposal.id }, now);
+  const legs = drive.state.pickups.filter((p) => p.revision && p.id !== claim.id && p.revision.rootId === claim.id);
   const keep = legs.find((p) => p.revision.leg === 'keep');
   const send = legs.find((p) => p.revision.leg === 'send');
   assert.equal(keep.quantity, 12);
