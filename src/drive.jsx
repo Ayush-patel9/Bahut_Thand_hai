@@ -78,3 +78,64 @@ export function RevisionDialog({modal,workspace,onClose,submit,busy,error}){
    </form>
   </Dialog>
 }
+
+import {ITEMS} from '../server/domain.mjs';
+import {draft,previewStock,totals,units} from './tasks.mjs';
+
+export function Needs({workspace,open,assign,inspect}){
+ return <section className="panel breakdown">
+   <h2>What the drive needs</h2>
+   <p>Gaps use today’s available stock. Check pending returns before collecting more.</p>
+   {ITEMS.map(item=>{
+     const {gap,ready,help,pending}=totals(workspace,item);
+     const batches=workspace.stock.filter(s=>s.item===item && s.quantity<999);
+     return <div className="item-line" key={item}>
+       <strong>{item}</strong>
+       <Button disabled={!gap} onClick={()=>open({kind:'draft',item})}>{gap} more needed</Button>
+       <Button disabled={!ready} onClick={()=>assign(item)}>{ready} ready to assign</Button>
+       <Button disabled={!help} onClick={()=>inspect(item,'help')}>{help} need help</Button>
+       <Button disabled={!pending} onClick={()=>inspect(item,'returns')}>{pending} awaiting return</Button>
+       {gap>0 && <Button variant="quiet" disabled={!batches.length} title={batches.length?'Preview donation':'Add an eligible batch first'} onClick={()=>open({kind:'preview',item})}>What if we collect more?</Button>}
+     </div>
+   })}
+ </section>
+}
+
+export function SupplyDialog({workspace,modal,onClose}){
+ const {item,kind}=modal;
+ const [point,setPoint]=useState('');
+ const [amount,setAmount]=useState('');
+ const batches=workspace.stock.filter(s=>s.item===item && s.quantity<999);
+ const batch=batches.find(s=>s.id===point)??batches[0];
+ const after=batch && previewStock(workspace,batch.id,Number(amount));
+ const text=draft(workspace,item,point);
+ return kind==='draft'?<Dialog title={'Collect '+item.toLowerCase()} description="Snapshot only. Copying records no donation." onClose={onClose}>
+  <label>Collection point (optional)<select value={point} onChange={e=>setPoint(e.target.value)}>
+    <option value="">Leave out</option>
+    {[...new Set(workspace.stock.map(s=>s.name))].filter(n=>!/(https?:|#workspace=)/i.test(n)).map(n=><option key={n}>{n}</option>)}
+  </select></label>
+  {text?<CopyText key={text} label="Copy collection message" text={text}/>:<p>Current stock covers this need.</p>}
+ </Dialog>:<Dialog title="What if we collect more?" description={'Preview only · '+item+' · Version '+workspace.version} onClose={onClose}>
+  <form onSubmit={e=>e.preventDefault()}>
+   <label>Existing batch<select value={batch?.id} onChange={e=>{setPoint(e.target.value);setAmount('')}}>
+    {batches.map((s,i)=><option key={s.id} value={s.id}>{s.name} · {s.area} · {s.quantity} logged · #{i+1}</option>)}
+   </select></label>
+   <label>Extra {item.toLowerCase()} (1–{999-batch.quantity})<input type="number" autoFocus min="1" max={999-batch.quantity} value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+   {amount && !after && <ErrorMessage message="Enter a whole quantity within the batch limit."/>}
+   {after && <div className="load" aria-live="polite">
+    <strong>Supply gap · {totals(workspace,item).gap} → {totals(after,item).gap}</strong>
+    {after.requests.filter(r=>r.item===item).map(r=>{
+     const old=workspace.requests.find(x=>x.id===r.id);
+     const delta=r.planned-old.planned;
+     const sources=w=>w.matches.filter(m=>m.requestId===r.id).map(m=>w.stock.find(s=>s.id===m.stockId).name+' × '+m.quantity).join(', ')||'None';
+     return <div className="leg" key={r.id}>{r.name}<b>{old.planned} → {r.planned} ({delta>0?'+':''}{delta})</b>
+       <small>{r.delivered} received · {r.reserved} reserved</small>
+       {sources(workspace)!==sources(after) && <small>{sources(workspace)} → {sources(after)}</small>}
+     </div>
+    })}
+    <small>Checked <ScheduleTime at={workspace.checkedAt}/>. Log actual donations through New entry.</small>
+   </div>}
+   <Button onClick={onClose}>Close preview</Button>
+  </form>
+ </Dialog>
+}

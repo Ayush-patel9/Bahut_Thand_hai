@@ -1,4 +1,4 @@
-import { RevisionDialog, Load } from './drive.jsx';
+import { SupplyDialog,RevisionDialog, Load } from './drive.jsx';
 import { Dialog, statusNames } from './ui.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -189,7 +189,9 @@ function App() {
   const menuRef = useRef(null);
   const inFlight = useRef(false);
 
-  function go(id) {
+  const [focus,setFocus]=useState(null);
+  function go(id,selection=null) {
+    setFocus(selection);
     setPage(id);
     setMobile(false);
     window.scrollTo(0, 0);
@@ -321,9 +323,9 @@ function App() {
     setPage('overview');
   },[session?.id]);
   useEffect(()=>{
-    if(modal?.kind==='revise' && workspace && modal.planVersion!==workspace.version){
+    if(['revise','draft','preview'].includes(modal?.kind) && workspace && modal.planVersion!==workspace.version){
       close();
-      setToast({message:'Plan changed. Reopen the pickup to review the new quantities.',error:true});
+      setToast({message:'Plan changed. Reopen the action to review current quantities.',error:true});
     }
   },[workspace,modal]);
   const workspaceTitle = pages.find((item) => item.id === page).title;
@@ -362,7 +364,7 @@ function App() {
           </section>}
           {workspace && page === 'overview' && <Dashboard workspace={workspace} go={go} open={open} />}
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
-            <Registry key={page} type={page} workspace={workspace} go={go} open={open} busy={busy}
+            <Registry focus={focus} key={page+JSON.stringify(focus)} type={page} workspace={workspace} go={go} open={open} busy={busy}
               perform={(type, pickup) => submit({ type, targetId: pickup.id }, {
                 release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.',
                 reopen: 'Pickup reopened. The items are still set aside for the shelter.', 'free-items': 'Items returned to available stock.',
@@ -386,6 +388,8 @@ function App() {
         <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===modal.changeId)} copy/>
         <Button variant="primary" onClick={close}>View pickups</Button>
       </Dialog>}
+      {workspace && ['draft','preview'].includes(modal?.kind) && modal.planVersion===workspace.version &&
+        <SupplyDialog workspace={workspace} modal={modal} onClose={close}/>}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
     </>
   );

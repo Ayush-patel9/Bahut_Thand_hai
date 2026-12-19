@@ -1,4 +1,4 @@
-import { Load } from './drive.jsx';
+import { Load, Needs } from './drive.jsx';
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, Building2, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
@@ -13,6 +13,7 @@ const pickupStatus = (entry) => entry.missed ? 'missed' : entry.status;
 const pickupNeedsAttention = (entry) => entry.missed || entry.status === 'open' || entry.unaccounted > 0;
 
 export function Dashboard({ workspace, go, open }) {
+  const [filter,setFilter]=useState("All items");
   const { stock, requests, pickups, activity } = workspace;
   const available = stock.reduce((total, entry) => total + entry.available, 0);
   const openRequests = requests.filter((entry) => entry.remaining > 0);
@@ -64,8 +65,9 @@ export function Dashboard({ workspace, go, open }) {
         <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
       </section>}
 
+      <Needs workspace={workspace} open={open} assign={item=>{setFilter(item);jumpToMatches()}} inspect={(item,task)=>go('pickups',{item,task})}/>
       <div className="overview-grid">
-        <Matches workspace={workspace} open={open} />
+        <Matches filter={filter} setFilter={setFilter} workspace={workspace} open={open} />
         <section className="panel requests-panel" aria-labelledby="needs-title">
           <div className="section-head">
             <div><h2 id="needs-title">Shelter needs</h2></div>
@@ -99,8 +101,7 @@ function Stat({ title, value, detail, icon, tone }) {
   );
 }
 
-function Matches({ workspace, open }) {
-  const [filter, setFilter] = useState('All items');
+function Matches({ workspace, open,filter,setFilter }) {
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = workspace.matches.map((match) => ({ ...match, source: stockById.get(match.stockId), request: requestsById.get(match.requestId) }))
@@ -160,6 +161,7 @@ function RequestNotes({ entry }) {
     {entry.neededBy && <Deadline request={entry} />}
     {entry.neededBy && (entry.delivered > 0 || entry.overdue) && <span>{entry.deliveredOnTime} of {entry.quantity} delivered by the deadline</span>}
     {entry.needsVolunteer > 0 && <span className="time-overdue">{entry.needsVolunteer} items need a pickup</span>}
+    {entry.planned>0 && <span>{entry.planned} ready to assign</span>}
     {shortfall > 0 && <span>{shortfall} still missing from the plan</span>}
   </>;
 }
@@ -185,13 +187,15 @@ const registry = {
   pickups: { title: 'Pickups', description: 'Follow reserved bundles from collection through delivery.', empty: 'No pickups yet' },
 };
 
-export function Registry({ workspace, type, open, go, busy, perform, exportPickups }) {
+export function Registry({ focus,workspace, type, open, go, busy, perform, exportPickups }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All statuses');
   const info = registry[type];
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const entries = workspace[type].filter((entry) => {
+    if(focus && (stockById.get(entry.stockId)?.item!==focus.item ||
+      (focus.task==='help'?!(entry.missed || entry.status==='open'):!entry.unaccounted)))return false;
     const values = type === 'pickups'
       ? [entry.volunteer, stockById.get(entry.stockId).name, requestsById.get(entry.requestId).name, requestsById.get(entry.requestId).item]
       : [entry.name, entry.area, entry.item];
@@ -201,6 +205,7 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
   if (type === 'pickups') entries.sort((a, b) => Number(pickupNeedsAttention(b)) - Number(pickupNeedsAttention(a)));
   return (
     <>
+      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
       <div className="view-heading">
         <div><h1>{info.title}</h1><p>{info.description}</p></div>
         {info.action
@@ -224,7 +229,7 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
                 busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
               : <RecordRow key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })} />)}
           </ul>
-        ) : <Empty title={search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
+        ) : <Empty title={focus?'No matching pickups':search || filter !== 'All statuses' ? 'No matching entries' : info.empty}
           description={search || filter !== 'All statuses' ? 'Try another search or filter.' : type === 'pickups' ? 'Claim a match to schedule your first pickup.' : info.description}
           action={type === 'pickups' && !workspace.pickups.length ? <Button onClick={() => go('overview')} trailing={ArrowRight}>See matches</Button> : null} />}
       </section>
@@ -316,6 +321,7 @@ function ActivityRows({ entries }) {
 export function Activity({ workspace }) {
   return (
     <>
+      {focus && <div className="load">{focus.item} · {focus.task==='help'?'Volunteer needed':'Physical returns'} <Button onClick={()=>go('pickups')}>All pickups</Button> <Button onClick={()=>go('overview')}>Overview</Button></div>}
       <div className="view-heading"><div><h1>Activity</h1><p>Stock, request and pickup changes in this workspace.</p></div></div>
       <section className="panel activity-panel" aria-label="Activity log"><ActivityRows entries={workspace.activity} /></section>
     </>

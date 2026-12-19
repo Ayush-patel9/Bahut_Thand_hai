@@ -299,3 +299,15 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
  .dialog-body { padding:14px; }
  .form-grid { grid-template-columns:1fr; }
 }
+.breakdown { margin-block:16px; padding:16px; }
+.breakdown p { color:var(--muted); font-size:12px; margin:4px 0 12px; }
+.item-line { display:grid; grid-template-columns:90px repeat(4,1fr) 165px; gap:6px; align-items:center; padding:7px 0; border-top:1px solid var(--line); font-size:13px; }
+.item-line .button { font-size:11px; min-height:32px; padding:5px; white-space:normal; }
+.item-line .button:disabled { border-color:transparent; background:transparent; }
+.item-line .button:not(:disabled) { color:var(--purple-dark); background:#f6f2ff; }
+@media(max-width:1100px) {
+ .breakdown { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+ .breakdown h2,.breakdown p,.item-line strong,.item-line .button-quiet { grid-column:1/-1; }
+ .item-line { grid-template-columns:1fr 1fr; align-content:start; }
+}
+@media(max-width:560px) { .breakdown { grid-template-columns:1fr; } }

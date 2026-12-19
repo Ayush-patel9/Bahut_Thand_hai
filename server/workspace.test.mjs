@@ -308,3 +308,23 @@ for (const rival of ['deliver','revise-run']) {
     assert.equal((await store.get(id)).version,5);
   });
 }
+
+import {draft,previewStock,totals} from '../src/tasks.mjs';
+
+test('supply tasks separate recovery and donations and preview uses a detached snapshot',async()=>{
+ const {id,workspace}=await newDemo();
+ const before=await store.get(id);
+ assert.deepEqual(totals(workspace,'Jackets'),{gap:0,ready:15,help:8,pending:0});
+ assert.equal(draft(workspace,'Jackets'),'');
+ assert.deepEqual(totals(workspace,'Sweaters'),{gap:24,ready:24,help:0,pending:0});
+ for(const invalid of [0,1.2,'1',-1,976])assert.equal(previewStock(workspace,'s4',invalid),null);
+ assert.equal(previewStock(workspace,'missing',2),null);
+ const after=previewStock(workspace,'s4',12);
+ assert.equal(after.version,workspace.version);
+ assert.equal(after.checkedAt,workspace.checkedAt);
+ assert.deepEqual(after.requests.filter(r=>r.item==='Sweaters').map(r=>r.planned),[21,15]);
+ assert.equal(totals(after,'Sweaters').gap,12);
+ assert.equal(workspace.stock.find(s=>s.id==='s4').quantity,24);
+ assert.deepEqual(await store.get(id),before);
+ assert.doesNotMatch(draft(workspace,'Sweaters'),/workspace|Aarav|Saket|Seva/);
+});
