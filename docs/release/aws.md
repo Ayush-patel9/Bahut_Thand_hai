@@ -1,6 +1,6 @@
 # WarmRoute AWS deployment review
 
-**Status on 19 December 2026 IST.** Prepared locally. The AWS SDK profile list was empty and read-only STS returned `NoCredentialsError`. An authenticated account, its free-tier eligibility, any available credits, and the final provisioning approval remain pending. There is no deployed URL yet.
+**Status on 20 December 2026 IST.** Still not deployed: no deployment was approved and the build machine has no AWS or SAM CLI. The exact commands are in the [release branch's progress notes](../engineering-notes.md#deployment). Earlier, on 19 December: prepared locally. The AWS SDK profile list was empty and read-only STS returned `NoCredentialsError`. An authenticated account, its free-tier eligibility, any available credits, and the final provisioning approval remain pending. There is no deployed URL yet.
 
 ## Proposed judging environment
 
@@ -8,11 +8,11 @@
 | --- | --- |
 | Account and access | Dedicated account and temporary non-root deployment identity, verified by STS before any cloud mutation |
 | Region and stack | Mumbai, `ap-south-1`, `warmroute-hackathon-demo` |
-| Public entry point | API Gateway HTTP API with TLS and a default proxy route to Lambda. No custom domain. Stage target 10 requests/s, burst 20. The default throttles are best effort. |
-| Compute | One on-demand Node.js 22 Lambda at 256 MB and a 30-second timeout. The function serves static UI and API responses. No provisioned concurrency or VPC/NAT resources. |
-| State | One on-demand encrypted DynamoDB table with no secondary indexes. Strongly consistent reads and conditional writes. Demo creation only on this stack. New demo TTL is 14 days from the latest successful write. Expired items are hidden from reads and stale writes cannot renew them. DynamoDB physical deletion is asynchronous. |
+| Public entry point | API Gateway HTTP API with TLS and a default proxy route to Lambda. No custom domain. Stage target 50 requests/s, burst 100, so 25 people tapping at once reach the database. The default throttles are best effort. |
+| Compute | One on-demand Node.js 22 Lambda on arm64 at 1024 MB (more memory also means more CPU, so cold starts are shorter) and a 15-second timeout. The function serves static UI and API responses. No provisioned concurrency or VPC/NAT resources. |
+| State | Two on-demand encrypted DynamoDB tables with no secondary indexes: the drives, and the passbook (one line per saved change, written in the same transaction, kept for 90 days). Both are retained if the stack is deleted. Strongly consistent reads and conditional writes. Demo creation only on this stack. New demo TTL is 14 days from the latest successful write. Expired items are hidden from reads and stale writes cannot renew them. DynamoDB physical deletion is asynchronous. |
 | Reservation expiry | The EventBridge rule is disabled for this demo-only configuration. Enabling private drives activates a one-minute sweep and adds table Scan permission. Budget for the recurring reads before using that configuration. |
-| IAM | Lambda can get and put items only on the workspace table, and write log streams only in its stack-owned log group. API Gateway receives permission to invoke the Lambda. The application uses no static keys. |
+| IAM | Lambda can get and put items on the workspace table and put and query items on the passbook table (a transaction is authorised item by item), and write log streams only in its stack-owned log group. API Gateway receives permission to invoke the Lambda. The application uses no static keys. |
 | Logs and packaging | One seven-day CloudWatch log group. SAM ZIP files go to the account's approved private S3 artifact bucket or the SAM-managed bucket explicitly approved with the stack. |
 | Exposure and limits | Anyone can create a demo. Anyone with its editable URL can read and write it. Use synthetic records only. JSON requests are required for mutations, with a 12,000-byte body cap, bounded records and a 350,000-byte application snapshot cap below DynamoDB's 400 KB item limit. Service throttles and budget alerts leave residual public-traffic cost exposure. |
 | Lifetime | Keep available through judging. Cleanup requires an explicit owner decision and has no automatic schedule. |
@@ -21,7 +21,9 @@ API and IAM details use the checked-in [SAM template](../../template.yaml). [Dyn
 
 ## Estimated usage charges
 
-Illustrative Mumbai on-demand subtotal **about US$0.04 before credits, data transfer, S3 artifacts, storage and tax**. Model one judging window with 10,000 HTTP requests of at most 512 KB each, 100 ms per Lambda invocation at 256 MB, 5,000 strongly consistent reads and 1,000 writes including retries at 8 KB each, and 0.02 GB log ingestion.
+Illustrative Mumbai on-demand subtotal, worked out for the earlier 256 MB, single-table design: **about US$0.04 before credits, data transfer, S3 artifacts, storage and tax**. Model one judging window with 10,000 HTTP requests of at most 512 KB each, 100 ms per Lambda invocation at 256 MB, 5,000 strongly consistent reads and 1,000 writes including retries at 8 KB each, and 0.02 GB log ingestion.
+
+Since then the function has four times the memory (arm64 is cheaper per GB-second) and every change is a transaction that also writes a passbook line, and transactions use two write units per KB. Expect a few times this subtotal, still cents for a judging window.
 
 | Meter | Approximate USD |
 | --- | ---: |
@@ -69,7 +71,7 @@ aws cloudformation describe-stacks --profile warmroute-hackathon --region ap-sou
   --query 'Stacks[0].Outputs[?OutputKey==`AppUrl`].OutputValue | [0]' --output text
 ```
 
-Run the [browser instructions](../../README.md#verify-locally) with the stack root URL appended to `node scripts/browser-checks.mjs`. This creates a synthetic demo and checks the hosted storage label, immutable preview, genuine 200/409 race from independent browsers, next-task offer, stale receipt, the 6/8 reallocation, 6/8/10 recorded deliveries, retained CSV and two-sweater draft. Capture the signed-out root page, result counts, API Gateway/Lambda invocation evidence and a consistent DynamoDB read of the test item's version and aggregate counts with an authorized read-only role. Keep request URLs, raw item records, ARNs, account numbers and workspace IDs out of shared evidence. Only the root demo URL should go in release documents.
+Run the [browser instructions](../guide.md#verify-locally) with the stack root URL appended to `node scripts/browser-checks.mjs`. This creates a synthetic demo and checks the hosted storage label, immutable preview, genuine 200/409 race from independent browsers, next-task offer, stale receipt, the 6/8 reallocation, 6/8/10 recorded deliveries, retained CSV and two-sweater draft. Capture the signed-out root page, result counts, API Gateway/Lambda invocation evidence and a consistent DynamoDB read of the test item's version and aggregate counts with an authorized read-only role. Keep request URLs, raw item records, ARNs, account numbers and workspace IDs out of shared evidence. Only the root demo URL should go in release documents.
 
 ## After judging
 

@@ -1,6 +1,8 @@
 {
   "name": "warmroute",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "A passbook for donated blankets: who holds each one, from the shelf to the shelter, with every change written in the same DynamoDB transaction.",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
@@ -26,7 +28,6 @@
     "@fontsource-variable/anek-bangla": "^5.3.1",
     "@fontsource-variable/anek-devanagari": "^5.3.1",
     "@fontsource-variable/anek-latin": "^5.3.1",
-    "@fontsource-variable/manrope": "^5.0.0",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
     "jsqr": "^1.4.0",

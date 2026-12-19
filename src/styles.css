@@ -355,7 +355,7 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .map-entry summary {cursor:pointer;color:#255063;font-weight:700}
 .map-grid {display:grid;grid-template-columns:minmax(0,2fr) minmax(210px,1fr);gap:16px}
 .need-map.leaflet-container {isolation:isolate;height:340px;border-radius:14px;margin-bottom:10px;background-color:#e7eff3;background-image:linear-gradient(#d2dde2 1px,transparent 1px),linear-gradient(90deg,#d2dde2 1px,transparent 1px);background-size:32px 32px}
-.need-map .need-pin {display:grid;place-items:center;color:white;font:bold 14px Manrope,sans-serif;border-radius:50%;border:2px solid white;background:#193946;box-shadow:0 2px 6px #31284955}
+.need-map .need-pin {display:grid;place-items:center;color:white;font-weight:700;font-size:14px;border-radius:50%;border:2px solid white;background:#193946;box-shadow:0 2px 6px #31284955}
 .need-map .need-pin.selected {outline:3px solid #193b49;background:#ad173f}
 .heat-scale {width:76px;height:8px;background:linear-gradient(90deg,#ffe788,#ff993f,#bd2145);border-radius:8px}
 .need-list {position:relative;max-height:390px;overflow:auto}

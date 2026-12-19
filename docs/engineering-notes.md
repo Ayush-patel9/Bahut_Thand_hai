@@ -1,12 +1,22 @@
-# WarmRoute project handoff
+# WarmRoute engineering notes
 
-**Local release verified · 19 December 2026 IST.** Two independent browser sessions produced one winning claim and completed the revised 24-sweater delivery. Seva received six, Asha received 18, and Asha still needed two. A clean GitHub checkout ran through the documented setup with a fresh environment. The release candidate fixes stale stock forms, an incorrect Activity banner, and cloud demo expiry handling.
+These notes record how WarmRoute works and why: the data contract, the write rules, the planner, storage, deployment and the checks. The [README](../README.md) is the short version and the [full guide](guide.md) covers every screen. The sections from **Snapshot** to **Shared-demo scope** were first written at commit afc6f81 for the 24-sweater demo. Their rules still hold. Where the code has changed since, the text says so.
 
-The public judging stack is prepared for Mumbai. Read-only AWS verification found no configured profile and STS returned `NoCredentialsError`. Account identification and approval of the verified account, resources and cost exposure still precede provisioning. See the [AWS review](docs/release/aws.md), [submission packet](docs/release/submission.md) and [screenshots with check summary](docs/release/evidence/README.md).
+## Current state, 20 December 2026 IST
+
+| Field | Value |
+| --- | --- |
+| Branch | `release/winter`. Merging into `main` is left to the team lead. |
+| Opening drive | `/?new=story` opens the 20-blanket story. Two volunteers race for one load, Seva's need drops from 20 to 12, the driver accepts the change on the phone, and the passbook tally reads 20 of 20 after every step. `/?new=demo` opens the bigger sample drive with the 24 sweaters described below. |
+| Passbook | Every accepted change writes the drive and one ledger line in the same transaction ([server/ledger.mjs](../server/ledger.mjs)). `GET /api/workspaces/<id>/ledger` returns the lines and the tally. |
+| Write rule | A lost conditional write is read again and retried up to 14 times with random exponential backoff. After that the API answers 409 with `retry: true`, and the browser may send the same action ID again. |
+| Following changes | The browser sends `?known=<version>` every 2 seconds while the drive changed in the last 10 minutes and every 15 seconds otherwise, and stops while the tab is hidden. The server answers `{"unchanged": true}` when nothing moved. |
+| Deployment | Not deployed. The template passes `cfn-lint`. See [Deployment](#deployment). |
+| Tests | `npm test` 144 of 144 pass. `WARMROUTE_STORAGE=file npm test` 143 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. |
 
 ## Branch integration
 
-`main` now carries handoff tasks 1 to 6 and 8 in one linear history: receipt corrections and incidents, live tracking, notifications, directories, bulk imports, the stress suite, incident archiving and analytics with forecasting (branches `feature/delivery-corrections-incidents`, `feature/live-tracking-routing`, `feature/notifications`, `feature/stress-concurrency-tests`, `integration/tasks-1-2-3-8`, `feature/directories`, `feature/bulk-imports`, `fix/incident-archiving` and `feature/analytics-forecasting`). Task 7 (languages and accessibility) is on `feature/languages-accessibility` and is described in the section [Languages and accessibility](#languages-and-accessibility). The sections below this one up to the team handoff describe the shared judging demo as released at commit afc6f81. For private roles, QR receipts, field tools, passkeys and the 60-blanket scenario, use the [current branch guide](README.md#run-a-private-drive). The default SAM configuration only creates expiring demos. Local private drives use separate role invitations.
+`main` now carries handoff tasks 1 to 6 and 8 in one linear history: receipt corrections and incidents, live tracking, notifications, directories, bulk imports, the stress suite, incident archiving and analytics with forecasting (branches `feature/delivery-corrections-incidents`, `feature/live-tracking-routing`, `feature/notifications`, `feature/stress-concurrency-tests`, `integration/tasks-1-2-3-8`, `feature/directories`, `feature/bulk-imports`, `fix/incident-archiving` and `feature/analytics-forecasting`). Task 7 (languages and accessibility) came from `feature/languages-accessibility` and is described in the section [Languages and accessibility](#languages-and-accessibility). The sections below this one up to the team handoff describe the shared judging demo as released at commit afc6f81. For private roles, QR receipts, field tools, passkeys and the 60-blanket scenario, use the [current branch guide](guide.md#run-a-private-drive). The default SAM configuration only creates expiring demos. Local private drives use separate role invitations. All of this work is on `release/winter`.
 
 ## Snapshot
 
@@ -15,7 +25,7 @@ The public judging stack is prepared for Mumbai. Read-only AWS verification foun
 | Product | WarmRoute, a shared winter donation coordination workspace |
 | GitHub repository | [Ayush-patel9/Bahut_Thand_hai](https://github.com/Ayush-patel9/Bahut_Thand_hai) |
 | Source baseline | `main` at `019b12cf56215b1c7dc97651c29550f3a3dff73f`, “Record actual deliveries and returned stock” |
-| App package | `warmroute` v0.1.0, private npm package, JavaScript ES modules, Node.js 22+ |
+| App package | `warmroute` 1.0.0, MIT licence, JavaScript ES modules, Node.js 22+ |
 | Intended users | Coordinators and volunteers running a small winter donation drive, especially student-led groups |
 | Hackathon context | Winter Hacks “Blanket Run” challenge |
 | Handoff scope | Release review covers the seven implementation commits from 019b12c through 5a20428 and the hardening changes in this checkout. |
@@ -161,7 +171,7 @@ Limits: items already accepted by a shelter cannot be reported until a coordinat
 
 ## Delivery planner
 
-The shared planner is authoritative on the server and rebuilt on every workspace view. It produces allocations for a single item type between specific batch and request rows. The algorithm in [server/domain.mjs](server/domain.mjs) is deterministic for the same saved state and check time.
+The shared planner is authoritative on the server and rebuilt on every workspace view. It produces allocations for a single item type between specific batch and request rows. The algorithm in [server/domain.mjs](../server/domain.mjs) is deterministic for the same saved state and check time.
 
 1. Compute batch availability and request coverage from the pickup ledger.
 2. Sort requests by priority. Within each priority, sort future deadlines first, overdue deadlines second, and undated requests third. Each dated bucket uses ascending deadline. Creation time and ID break remaining ties. Requests whose deadline has just arrived move into the overdue sorting bucket.
@@ -281,10 +291,10 @@ Stock and request edit forms carry the opening `planVersion`. The server checks 
 1. Read the workspace snapshot. The DynamoDB adapter uses a strongly consistent read.
 2. If the action UUID is still in the applied window, return the current workspace. Otherwise validate and apply the command to a copy of the snapshot, update timestamps and activity, and increment `version`.
 3. Write the entire updated workspace conditionally on the stored version. Workspace creation instead requires that its ID is absent.
-4. Retry against the fresh snapshot if the version check fails. The API tries up to five times, then responds with 409. A command that has become invalid can fail immediately during revalidation.
+4. Retry against the fresh snapshot if the version check fails. The API tries up to 14 times with random exponential backoff, then responds with 409 and `retry: true`. A command that has become invalid fails at once during revalidation, without `retry`.
 5. Identical delivery counts and identical cumulative return counts also behave as no-ops with different action IDs, subject to the command's state and input rules. A changed delivery count after recording or a lower cumulative return total conflicts.
 
-DynamoDB enforces the version check atomically across independent processes. The local file adapter compares the version and replaces the file synchronously through a temporary file and rename. That adapter is designed for one Node process. The client refreshes on a 409 and closes stale claim, takeover, delivery, and return dialogs. Each new action gets a UUID and uncertain retries reuse it. The API deduplicates retries carrying the same ID, while the browser has no persistent action queue or automatic network retry. [AWS optimistic locking reference linked by the repository](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/BestPractices_OptimisticLocking.html)
+DynamoDB enforces the version check atomically across independent processes. The local file adapter compares the version and replaces the file synchronously through a temporary file and rename. That adapter is designed for one Node process. The client refreshes on a 409 and closes stale claim, takeover, delivery, and return dialogs. Each new action gets a UUID and uncertain retries reuse it. The API deduplicates retries carrying the same ID. The 25-tap dare retries 409, 429 and 5xx answers with the same action ID ([src/storm.mjs](../src/storm.mjs)). Other screens show **Check and retry**, which resends the same ID. The browser has no persistent action queue. [AWS optimistic locking reference linked by the repository](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/BestPractices_OptimisticLocking.html)
 
 ## Architecture and operations
 
@@ -308,21 +318,37 @@ flowchart LR
 - **File mode.** `WARMROUTE_STORAGE=file npm run dev` skips automatic ExtendDB startup. With no `WARMROUTE_TABLE`, the app uses JSON workspace files in `.warmroute/` or `WARMROUTE_DATA_DIR`. The file adapter has no automated demo expiry.
 - **Built local app.** `npm run build` creates `dist/`. Run `npm start` from the repo root and open `http://127.0.0.1:8787/`. Node serves the built UI and API from one origin. This command alone does not start ExtendDB. It selects storage from the environment and otherwise uses files.
 - **Externally managed local database.** Set `WARMROUTE_TABLE` and `DYNAMODB_ENDPOINT` to use an existing DynamoDB-compatible service. `npm run db:init` creates the local table if needed and waits for it to exist. The CLI requires both variables. `AWS_REGION` defaults to `ap-south-1`. Local endpoint credentials come from `WARMROUTE_LOCAL_KEY` and `WARMROUTE_LOCAL_SECRET` or the local defaults. `WARMROUTE_DATABASE_LABEL` can override the DynamoDB storage label. The development Vite proxy targets port 8787 even if `PORT` is set for Node.
-- **Static delivery.** The shared static handler serves built HTML, JavaScript, CSS, WebP, and WOFF2 using GET or HEAD. Assets under `/assets/` get immutable caching and root/static public files are revalidated. Static responses include a same-origin content security policy, `nosniff`, and a no-referrer policy. Lambda encodes binary static bodies for API Gateway.
+- **Static delivery.** The shared static handler serves built HTML, JavaScript, CSS, PNG, the web manifest and WOFF2 using GET or HEAD. The build writes Brotli and gzip copies of text files, and the handler sends one when the browser accepts it, with `Vary: accept-encoding`. Assets under `/assets/` get immutable caching and root/static public files are revalidated. Static responses include a same-origin content security policy, `nosniff`, and a no-referrer policy. Lambda encodes binary static bodies for API Gateway.
 - **AWS packaging.** `npm run package:aws` builds the frontend and copies `dist/` and server source to `.deploy/lambda/`, excluding test files. It writes a minimal runtime manifest with the two AWS SDK package versions pinned from the repository lockfile.
 
-### AWS deployment workflow
+## Deployment
+
+Status on 20 December 2026: not deployed. This machine has no AWS CLI, SAM CLI or credentials, and no deployment was approved. The team lead runs these commands in order from a clean checkout:
 
 ```sh
-npm run package:aws
+export AWS_PROFILE=warmroute AWS_REGION=ap-south-1
+aws sts get-caller-identity --query Account --output text   # confirm the account first
+npm ci && npm run package:aws
 sam validate --lint --region ap-south-1
 sam build
 node scripts/package-checks.mjs
-# Only after separate authorization for a dedicated AWS account, stack and region
-sam deploy --guided
+sam deploy --stack-name warmroute-winter --region ap-south-1 --profile warmroute \
+  --capabilities CAPABILITY_IAM --resolve-s3 \
+  --no-confirm-changeset --no-fail-on-empty-changeset \
+  --parameter-overrides DemoOnly=true
+node scripts/live-checks.mjs --url <AppUrl> --region ap-south-1
 ```
 
-The checked-in `template.yaml` provisions a pay-per-request DynamoDB table with string partition key `id`, encryption, and TTL on `expiresAt`. It configures a 256 MB Node.js 22 Lambda with a 30-second timeout, gives it `GetItem` and `PutItem` on that table, adds Scan for the scheduled sweep and DeleteItem for live positions only when private drives are enabled, and exposes UI and API on one API Gateway HTTP API URL. The default stage uses rate 10 and burst 20. The Lambda requires `WARMROUTE_TABLE`. The public demo defaults to creating only expiring workspaces, with a stack-owned seven-day log group and scoped logging permissions. Deployment requires an authenticated profile and approval. The [deployment review](docs/release/aws.md) records the exact resources and estimate. Open the stack output `AppUrl` and check the sidebar storage label for **Amazon DynamoDB**.
+The last command checks health, the 25 taps, read and claim times, compression, first-screen size and the story in a browser against the live URL. It writes `docs/evidence/live-<date>.json`. `node scripts/live-checks.mjs --local` runs the same checks against a local server.
+
+[template.yaml](../template.yaml) provisions:
+
+- `WorkspaceTable`: pay-per-request DynamoDB with string key `id`, encryption and TTL on `expiresAt`. It is kept if the stack is deleted or the table replaced (`Retain`).
+- `LedgerTable`: the passbook, keyed by `drive` and `version`, pay-per-request, encrypted, TTL on `expiresAt`, `Retain`.
+- One Node.js 22 Lambda on arm64 with 1024 MB and a 15-second timeout. It serves the UI and the API on one HTTP API URL. The stage allows 50 requests a second with bursts of 100.
+- A role with GetItem and PutItem on the workspace table (plus Scan and DeleteItem only when private drives are enabled), PutItem and Query on the ledger table, and a stack-owned log group kept for seven days.
+
+`DemoOnly=true`, the default, lets the public URL create only expiring demo drives. The [AWS review](release/aws.md) lists each resource and the cost estimate. Open the stack output `AppUrl` and check that the sidebar names **Amazon DynamoDB** as storage. To read the change set before it runs, leave out `--no-confirm-changeset`.
 
 Inspect the change set before execution. Avoid destructive replacements. After authorization verify a private synthetic demo, race, revision and reload from a second browser at AppUrl. Confirm persistence using sanitized logs or an approved table read. Keep edit links and account details private. Cloud resources may incur charges. On a failed rollout inspect stack events and rollback status, retain the table, and review outstanding resources with the owner. Redeploy the last approved compatible build after reviewing its change set. Do not delete a live table.
 
@@ -337,57 +363,82 @@ A successful DynamoDB write to a demo item sets its TTL timestamp to 14 days fro
 | AWS SDK DynamoDB client / document client | 3.1193.0 / 3.1193.0 | Reads and conditional writes against DynamoDB-compatible stores |
 | ExtendDB dev | 1.2.0 | Local DynamoDB-compatible service |
 | Lucide React | 0.468.0 | Icons |
-| Manrope variable font | 5.3.2 | Self-hosted UI typography |
+| Anek Latin, Anek Devanagari, Anek Bangla variable fonts | 5.3.1 | Self-hosted type for English, Hindi and Bengali |
 
-The frontend uses custom responsive CSS, a sidebar with mobile drawer, a lavender hero, native modal dialogs, focus styles, keyboard dismissal, a skip link, reduced-motion styles, and live status and alert regions. The hero image is a 768 × 512 WebP generated with OpenAI ImageGen. The original prompt is in [CREDITS.md](CREDITS.md). The README also credits OpenAI Codex for research, implementation, and verification, and records Lucide and Manrope licensing information.
+The frontend uses custom responsive CSS, a sidebar with a mobile drawer, native modal dialogs, focus styles, keyboard dismissal, a skip link, reduced-motion styles, and live status and alert regions. There is no generated artwork. The images in the README are screenshots of the app. [CREDITS.md](../CREDITS.md) lists the fonts, libraries, data services and the AI tool used.
 
 ## Repository map
 
 | File | Responsibility |
 | --- | --- |
-| [PROJECT_REPORT.md](PROJECT_REPORT.md) | Release handoff, operating instructions, verification and recording script |
-| [README.md](README.md) | Product rationale, feature overview, local setup, AWS architecture/deployment, demo recording outline, event notes, and credits |
-| [CREDITS.md](CREDITS.md) | Hero image generation attribution and prompt |
-| [.gitignore](.gitignore) | Excludes dependencies, builds, cloud packaging, local DB, `.env*`, macOS metadata, and SAM deployment configuration |
-| [index.html](index.html) | HTML entry, application metadata, React root, and module entry |
-| [package.json](package.json) | Package metadata, Node engine requirement, dependency ranges, and npm scripts |
-| [package-lock.json](package-lock.json) | Exact dependency tree for reproducible install |
-| [public/winter-donations.webp](public/winter-donations.webp) | Dashboard hero artwork |
-| [vite.config.js](vite.config.js) | Vite React plugin, loopback dev host and port, API proxy |
-| [src/main.jsx](src/main.jsx) | App shell, navigation, workspace loading/sharing, polling, mutation submission, demo race, CSV export, messages |
-| [src/views.jsx](src/views.jsx) | Dashboard, plan, shelter coverage, searchable registries, pickup actions, activity |
-| [src/modals.jsx](src/modals.jsx) | Add/edit, claim/takeover, delivery/return, race, and share dialogs |
-| [src/drive.jsx](src/drive.jsx) | Grouped loads, change review, item breakdown, collection draft and stock preview dialogs |
-| [src/Incidents.jsx](src/Incidents.jsx) | Incident dashboard, report, resolve and receipt correction dialogs, receipt history |
-| [src/tasks.mjs](src/tasks.mjs) | Gap and recovery counts, message construction, detached preview and next task |
-| [src/ui.jsx](src/ui.jsx) | Shared UI components, item/status presentation, timestamp formatting and local-time helpers |
-| [src/styles.css](src/styles.css) | Complete UI styling, responsive breakpoints, artwork integration, and reduced motion |
-| [server/domain.mjs](server/domain.mjs) | Demo seed, planner, derived view, domain validation, pickup transitions, stock/demand accounting, revisions |
-| [server/api.mjs](server/api.mjs) | Routes, body and UUID validation, API responses, versioned write retries |
-| [server/store.mjs](server/store.mjs) | AWS SDK client, DynamoDB and local file adapters |
-| [server/http.mjs](server/http.mjs) | Local HTTP entry point and body-size handling |
-| [server/lambda.mjs](server/lambda.mjs) | API Gateway Lambda entry point and binary responses |
-| [server/static.mjs](server/static.mjs) | Built frontend file serving, MIME types, cache and response headers |
-| [server/incidents.test.mjs](server/incidents.test.mjs) | Nine tests for receipt corrections and incident reports: roles, retries, races, conservation fuzz |
-| [scripts/incident-checks.mjs](scripts/incident-checks.mjs) | Chrome journey for reporting, investigating, resolving and correcting, with a two-browser conflict |
-| [server/workspace.test.mjs](server/workspace.test.mjs) | Eighteen automated domain and API tests, integration adapter setup, controlled concurrency |
-| [scripts/stress.mjs](scripts/stress.mjs) | Concurrency, recovery, access and scale load runner for both storage adapters |
-| [scripts/stress-capacity.mjs](scripts/stress-capacity.mjs) | Capacity review of the single stored document |
-| [server/resilience.test.mjs](server/resilience.test.mjs) | Lost-acknowledgement, conflict-retry, bounded-history and cross-drive access regressions |
-| [docs/qa/STRESS_QA_REPORT.md](docs/qa/STRESS_QA_REPORT.md) | QA report for the stress runs with commands, sizes, results and unresolved risks |
-| [scripts/browser-checks.mjs](scripts/browser-checks.mjs) | Chrome production journeys and local screenshots |
-| [scripts/local-checks.mjs](scripts/local-checks.mjs) | Isolated HTTP checks on both adapters |
-| [scripts/warmroute-checks.mjs](scripts/warmroute-checks.mjs) | Supplied reference sweep and HTTP acceptance cases |
-| [scripts/package-checks.mjs](scripts/package-checks.mjs) | Local SAM artifact handler integration with ExtendDB |
-| [scripts/dev.mjs](scripts/dev.mjs) | Local database/API/Vite orchestration and cleanup |
-| [scripts/local-database.mjs](scripts/local-database.mjs) | ExtendDB lifecycle and environment wiring |
-| [scripts/create-table.mjs](scripts/create-table.mjs) | Local DynamoDB table initialization |
-| [scripts/package-aws.mjs](scripts/package-aws.mjs) | Build artifact staging and minimal Lambda manifest |
-| [template.yaml](template.yaml) | AWS SAM resources, permissions, and application URL output |
+| [engineering-notes.md](engineering-notes.md) | These notes: design, rules, deployment and verification |
+| [README.md](../README.md) | The short version: what WarmRoute does, how to run it, what is real |
+| [guide.md](guide.md) | Every screen and workflow, step by step |
+| [SUBMISSION.md](SUBMISSION.md) | Hackathon write-up |
+| [CREDITS.md](../CREDITS.md) | Fonts, libraries, data services, research and AI tool credits |
+| [LICENSE](../LICENSE) | MIT licence |
+| [.gitignore](../.gitignore) | Excludes dependencies, builds, cloud packaging, local DB, `.env*`, macOS metadata, and SAM deployment configuration |
+| [index.html](../index.html) | HTML entry, application metadata, React root, and module entry |
+| [package.json](../package.json) | Package metadata, Node engine requirement, dependency ranges, and npm scripts |
+| [package-lock.json](../package-lock.json) | Exact dependency tree for reproducible install |
+| [vite.config.js](../vite.config.js) | Vite React plugin, loopback dev host and port, API proxy |
+| [src/Tonight.jsx](../src/Tonight.jsx) | Tonight screen: what is ready, on the road and short, with WhatsApp links |
+| [src/RunCard.jsx](../src/RunCard.jsx) | The driver's run card on a phone, with the spoken change of plan |
+| [src/voice.mjs](../src/voice.mjs) | Spoken change of plan: wording, voice choice, repeat |
+| [src/storm.mjs](../src/storm.mjs) | The 25-tap dare: taps, retries and the tally |
+| [src/main.jsx](../src/main.jsx) | App shell, navigation, workspace loading/sharing, polling, mutation submission, demo race, CSV export, messages |
+| [src/views.jsx](../src/views.jsx) | Dashboard, plan, shelter coverage, searchable registries, pickup actions, activity |
+| [src/modals.jsx](../src/modals.jsx) | Add/edit, claim/takeover, delivery/return, race, and share dialogs |
+| [src/drive.jsx](../src/drive.jsx) | Grouped loads, change review, item breakdown, collection draft and stock preview dialogs |
+| [src/Incidents.jsx](../src/Incidents.jsx) | Incident dashboard, report, resolve and receipt correction dialogs, receipt history |
+| [src/tasks.mjs](../src/tasks.mjs) | Gap and recovery counts, message construction, detached preview and next task |
+| [src/ui.jsx](../src/ui.jsx) | Shared UI components, item/status presentation, timestamp formatting and local-time helpers |
+| [src/styles.css](../src/styles.css) | Complete UI styling, responsive breakpoints, artwork integration, and reduced motion |
+| [server/domain.mjs](../server/domain.mjs) | Demo seed, planner, derived view, domain validation, pickup transitions, stock/demand accounting, revisions |
+| [server/api.mjs](../server/api.mjs) | Routes, body and UUID validation, API responses, versioned write retries |
+| [server/ledger.mjs](../server/ledger.mjs) | Passbook: holders, ledger lines and the tally |
+| [server/store.mjs](../server/store.mjs) | AWS SDK client, DynamoDB and local file adapters |
+| [server/http.mjs](../server/http.mjs) | Local HTTP entry point and body-size handling |
+| [server/lambda.mjs](../server/lambda.mjs) | API Gateway Lambda entry point and binary responses |
+| [server/static.mjs](../server/static.mjs) | Built frontend file serving, MIME types, cache and response headers |
+| [server/incidents.test.mjs](../server/incidents.test.mjs) | Tests for receipt corrections and incident reports: roles, retries, races, conservation fuzz |
+| [scripts/incident-checks.mjs](../scripts/incident-checks.mjs) | Chrome journey for reporting, investigating, resolving and correcting, with a two-browser conflict |
+| [server/workspace.test.mjs](../server/workspace.test.mjs) | Domain and API tests, integration adapter setup, controlled concurrency |
+| [scripts/stress.mjs](../scripts/stress.mjs) | Concurrency, recovery, access and scale load runner for both storage adapters |
+| [scripts/stress-capacity.mjs](../scripts/stress-capacity.mjs) | Capacity review of the single stored document |
+| [server/resilience.test.mjs](../server/resilience.test.mjs) | Lost-acknowledgement, conflict-retry, bounded-history and cross-drive access regressions |
+| [docs/qa/STRESS_QA_REPORT.md](qa/STRESS_QA_REPORT.md) | QA report for the stress runs with commands, sizes, results and unresolved risks |
+| [scripts/browser-checks.mjs](../scripts/browser-checks.mjs) | Chrome production journeys and local screenshots |
+| [scripts/story-checks.mjs](../scripts/story-checks.mjs) | The 20-blanket story in Chrome at 1280, 390 and 360 px: tally after every step, reload, second browser, keyboard, the 25 taps, an own drive |
+| [scripts/live-checks.mjs](../scripts/live-checks.mjs) | Checks against a live URL or a local server, written to `docs/evidence/` |
+| [scripts/local-checks.mjs](../scripts/local-checks.mjs) | Isolated HTTP checks on both adapters |
+| [scripts/warmroute-checks.mjs](../scripts/warmroute-checks.mjs) | Supplied reference sweep and HTTP acceptance cases |
+| [scripts/package-checks.mjs](../scripts/package-checks.mjs) | Local SAM artifact handler integration with ExtendDB |
+| [scripts/dev.mjs](../scripts/dev.mjs) | Local database/API/Vite orchestration and cleanup |
+| [scripts/local-database.mjs](../scripts/local-database.mjs) | ExtendDB lifecycle and environment wiring |
+| [scripts/create-table.mjs](../scripts/create-table.mjs) | Local DynamoDB table initialization |
+| [scripts/package-aws.mjs](../scripts/package-aws.mjs) | Build artifact staging and minimal Lambda manifest |
+| [template.yaml](../template.yaml) | AWS SAM resources, permissions, and application URL output |
 
 ## Verification
 
-Checks ran on 19 December 2026 IST on macOS with Node 24.4.1, npm 11.4.2, temporary Playwright 1.66.1 with installed Chrome and isolated SAM CLI 1.175.0. The baseline had eight tests per adapter. Run from the root after `unset WARMROUTE_TABLE DYNAMODB_ENDPOINT WARMROUTE_STORAGE WARMROUTE_DATABASE_LABEL`. See [README verification](README.md#verify-locally) for the isolated browser installation.
+### 20 December 2026 IST, `release/winter`
+
+Run on macOS with Node 24 and installed Chrome, from the repository root with no `WARMROUTE_*` variables set.
+
+| Check | Observed result |
+| --- | --- |
+| `npm test` | 144 of 144 pass, against in-memory ExtendDB. |
+| `WARMROUTE_STORAGE=file npm test` | 143 pass and 1 skips: the DynamoDB expiry test needs DynamoDB. |
+| `npm run test:browser` | 41 checks pass, with no axe violations, in English, Hindi and Bengali. |
+| `npm run check:story` | 8 checks pass. A second browser saw each change within 1.65 to 2.02 seconds. The 25 taps gave 20 yes and 5 no. |
+| `node scripts/live-checks.mjs --local` | Pass: 20 yes, 5 no, 0 unsent; Brotli on text files; immutable cache on assets. The result is in [evidence/](evidence/). |
+| `node scripts/package-checks.mjs` on the packaged Lambda | Pass, including Brotli, `Vary` and an uncompressed answer when the browser accepts none. |
+| `cfn-lint --regions ap-south-1 template.yaml` | No findings. |
+
+### 19 December 2026 IST, at commit afc6f81 (kept for the record)
+
+Checks ran on 19 December 2026 IST on macOS with Node 24.4.1, npm 11.4.2, temporary Playwright 1.66.1 with installed Chrome and isolated SAM CLI 1.175.0. The baseline had eight tests per adapter. Run from the root after `unset WARMROUTE_TABLE DYNAMODB_ENDPOINT WARMROUTE_STORAGE WARMROUTE_DATABASE_LABEL`. See [README verification](guide.md#verify-locally) for the isolated browser installation.
 
 | Check | Observed result |
 | --- | --- |
@@ -401,7 +452,7 @@ Checks ran on 19 December 2026 IST on macOS with Node 24.4.1, npm 11.4.2, tempor
 | `node scripts/package-checks.mjs` | Passed direct invocation of SAM artifact with API Gateway event shapes, base64 bodies, JS and WebP, no-store, conditional race and readback on local ExtendDB. |
 | Container and cloud | Docker absent, so SAM local container invocation was unavailable. AWS deployment is pending a working named profile, read-only account identification and explicit provisioning approval. Submission is pending. |
 
-The browser script prints the temporary evidence directory for each run. Selected sanitized images from the release rehearsal are in the [persistent evidence directory](docs/release/evidence/README.md). The production arithmetic test independently compares the actual split function over the full reference range. Additional tests exercise revision-versus-receipt and revision-versus-revision races, stale IDs, duplicate sites, invalid values, pruning and capacity, oversize rejection, a large marshalled UTF-8 document, next-task selection and detached planner behavior. The original eight scenarios remain covered.
+The browser script prints the temporary evidence directory for each run. Selected sanitized images from the release rehearsal are in the [persistent evidence directory](release/evidence/README.md). The production arithmetic test independently compares the actual split function over the full reference range. Additional tests exercise revision-versus-receipt and revision-versus-revision races, stale IDs, duplicate sites, invalid values, pruning and capacity, oversize rejection, a large marshalled UTF-8 document, next-task selection and detached planner behavior. The original eight scenarios remain covered.
 
 1. Urgent requests receive stock first with no overlapping promises.
 2. The earliest deadline takes priority, proportional sharing and locality allocation behave as expected, and coverage stays consistent through claims and deliveries.
@@ -421,11 +472,11 @@ Concurrency tests synchronize the first two reads to force both writes to start 
 | Access and privacy | Public demo IDs are editable bearer links. Private drives use scoped roles and optional passkeys. A volunteer alias is a label. The README asks users to keep beneficiary and contact details out of demo data. |
 | Workflow granularity | The plan is a set of stock-to-request suggestions. One original pickup uses one stock batch and may split into up to two shelter legs and a return. Dispatch supports a separate six-stop route preview. It does not track drivers or live traffic. |
 | Reminder and recovery operations | Missed cutoffs are detected on reads. Reopening, freeing stock, takeover, and recording returns are user actions. Private drives also support automatic expiry and visible-tab browser alerts. |
-| Reconciliation | A recorded received count has no correction action. Returning stock is cumulative and tied to the original batch. Outstanding items have no write-off, loss disposition, transfer, or separate incident workflow. |
-| Record management | Create and constrained edits are implemented for stock and requests. The API has no delete, bulk import, configurable item taxonomy, shelter/volunteer directory, or workspace listing. The UI remembers one workspace ID at a time, and older links still identify their own workspaces. |
+| Reconciliation | At afc6f81 a recorded count could not be corrected. Receipt corrections and incident reports were added later: see [Receipt corrections and incident reports](#receipt-corrections-and-incident-reports). Returning stock is cumulative and tied to the original batch. |
+| Record management | Create and constrained edits are implemented for stock and requests. Bulk imports, archiving, a configurable item list and shelter and volunteer directories were added later: see [Bulk imports and record management](#bulk-imports-and-record-management) and [Shelter and volunteer directories](#shelter-and-volunteer-directories). There is no workspace listing. The UI remembers one workspace ID at a time, and older links still identify their own workspaces. |
 | Persistence and scale | Each workspace is one bounded item, so all changes contend on one version and read/write the full workspace. The activity list is bounded, and old released pickups can be pruned once the pickup cap is reached. CSV is a snapshot of retained records. |
-| Deployment and evidence | AWS infrastructure is described and packaged locally. GitHub Actions checks builds, storage, concurrency and browser workflows. Deployment and submission remain separate. |
-| Licensing and credits | Project and third-party credits are present. There is no repository-level LICENSE file at the source baseline. |
+| Deployment and evidence | AWS infrastructure is described and packaged locally, and not deployed. GitHub Actions checks builds, storage, concurrency, browser workflows and the story. Deployment and submission are left to the team lead. |
+| Licensing and credits | MIT [LICENSE](../LICENSE) at the root since 20 December 2026. Third-party credits are in [CREDITS.md](../CREDITS.md). |
 
 If the next task changes claims, delivery, or return behavior, start with the domain rules, the API action schema, and the matching UI action in `src/views.jsx` or `src/modals.jsx`. Preserve the distinction between an open reservation, actual delivered quantity, and physical stock returned. For a change to scheduling or planning, check both `workspaceView` and claim validation because the server uses the same current plan to generate suggestions and to accept claims.
 
@@ -439,31 +490,15 @@ If the next task changes claims, delivery, or return behavior, start with the do
 
 The release added atomic revisions, delivery UI, four-way item counts, detached stock projections, follow-up tasks and executable checks. See commits `a9a11dd`, `b40f8a5`, `d0afa19`, `e384e45`, `bfd55a0` and `224e510`. The starting commit is historical. Later work for the handoff tasks is listed under [Branch integration](#branch-integration).
 
-## Record the 24-sweater demo in 2 minutes 50 seconds
+## Demo film and write-up
 
-Start a fresh demo. Open the same link in a second browser profile and keep **Pickups** ready. Choose pickup times roughly 30 minutes ahead, before the three-hour sweater deadline. Only the demo workspace has the race controls.
-
-| Time | What to show |
-| --- | --- |
-| 0:00–0:15 | In **What the drive needs**, preview 12 extra sweaters. The proposed 14 for Seva and 10 for Asha become 21 and 15. Close the preview. Actual stock stays at 24. |
-| 0:15–0:40 | Click **24 ready to assign** on Sweaters. In the plan choose Seva's 14 for the race. Click **Try two volunteers**, set a cutoff and **Send both claims**. Read the winning alias from the screen. The requests return 200 and 409 in the tested race. |
-| 0:40–0:58 | **Review next pickup** opens Asha's 10. Enter the other alias, set a cutoff and confirm. In **Pickups**, mark only the 14 collected. All 24 are held and 14 are on board. |
-| 0:58–1:35 | Another group covered 22 of Seva's 28. On the 14-unit row choose **Change delivery**, enter **6**, and choose Asha. Show 6 kept, 8 redirected and 0 due back. Confirm the simulated calls with both shelters and the driver, then save. Refresh the second browser with ↻. The first driver still holds 14. |
-| 1:35–2:05 | **Record delivery** separately for 6 and 8. Collect and record the other 10. Seva has 6, Asha has 18 and needs 2. The drive has recorded 60 delivered items including its initial 36. |
-| 2:05–2:32 | Show the local ExtendDB storage indicator, the conditional version check in `server/store.mjs`, and the successful SAM build and packaged handler check from the commands below. Identify the database as local. |
-| 2:32–2:50 | On Overview, click **2 more needed** for sweaters. Copy the collection draft. At fixed revised demand of 26, the split served 24 in this simulation. The original trip could have handed over 16 with eight to bring back. |
-
-The other action counts separate stock ready for assignment, missed or reopened pickups and outstanding returns. A pending return can overlap a supply gap. Check it before requesting more. Drivers and shelters must confirm fit, capacity and travel themselves. The planner uses exact item and locality text, priority, deadlines and proportional coverage. A collected pickup can be revised once. The retained CSV snapshot includes leg IDs, original request and actual returns. See the [full project report](PROJECT_REPORT.md) for edge cases, APIs, test evidence and the jacket recovery demo.
-
-## Short submission write-up
-
-WarmRoute helps student volunteers coordinate a winter drive when two people claim the same bundle or a shelter changes its needs mid-trip. A shared plan balances scarce donations by priority, deadline and existing coverage. A losing volunteer can review another task. A coordinator can redirect a collected load and account for each receipt and return. In our fictional 24-sweater run, the team recorded six at Seva and 18 at Asha, leaving two still needed. We tested conditional writes locally through the AWS SDK and ExtendDB and built the API Gateway, Lambda and DynamoDB application with AWS SAM.
+The film follows the 20-blanket story on `/?new=story`. The [README](../README.md) and [SUBMISSION.md](SUBMISSION.md) carry the write-up. The 24-sweater walkthrough in [Demo data and repeatable walkthrough](#demo-data-and-repeatable-walkthrough) still works on the bigger sample drive, `/?new=demo`.
 
 ## Team handoff
 
-Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The organizer’s schedule and rules were checked on 19 December 2026 IST. The submission form is the source for the exact cutoff. See the [submission checks](docs/release/submission.md#submission-checks).
+Before submitting, check the live event window, check-in, student eligibility, the rules on AI disclosure and the submission form. Check the repository and video links while signed out. Keep workspace links out of the recording. Save the submission receipt. The submission form is the source for the exact cutoff.
 
-OpenAI Codex assisted with implementation, review, tests and this handoff. The pre-existing dashboard artwork was generated using ImageGen. See [artwork credit](CREDITS.md) and [project credits](README.md#credits).
+OpenAI Codex assisted with implementation, review, tests and these notes.
 
 ## Live volunteer tracking and routing
 

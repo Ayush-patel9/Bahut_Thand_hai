@@ -16,7 +16,7 @@ jobs:
   verify:
     name: Build and verify WarmRoute
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       AWS_EC2_METADATA_DISABLED: 'true'
       TZ: Asia/Kolkata
@@ -43,3 +43,5 @@ jobs:
         run: npm run stress:ci
       - name: Browser checks with isolated Chrome profiles
         run: npm run test:browser
+      - name: The 20-blanket story in Chrome, tally checked after every step
+        run: npm run check:story
