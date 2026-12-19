@@ -150,7 +150,7 @@ A report is filed from a delivered pickup, or from a return leg, with **Report a
 - The resolution stores the stock and demand figures before and after. **Incidents** lists reports with filters for status and type, history and the recorded effect. Overview shows a count of open reports.
 - While a report is open, **Record return** and the other quantities on that pickup cannot use its units. Resolve the report instead.
 - Role scoped reads: coordinators see every report, a shelter sees reports for its request and a volunteer sees reports it filed or on pickups it owns.
-- A workspace holds up to 40 reports with eight history events each, inside the existing 350,000-byte guard.
+- A workspace holds up to 20 reports with eight history events each (lowered from 40 after the capacity review showed 40 could push a fully loaded drive past the guard), inside the existing 350,000-byte guard.
 
 Accounting for a delivered pickup becomes **quantity = received + returned + written off + still to account for**, with open reports a subset of the last term. A return leg closes once returned plus written-off units equal its quantity.
 

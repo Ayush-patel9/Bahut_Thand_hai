@@ -85,3 +85,9 @@ At every cap, building the view took 1.4–2.3 ms and applying a change about 1 
 6. **Reopen versus expiry.** In private drives a reservation expires at its pickup cutoff and reads release it first, so a missed pickup can be reopened only before the cutoff has passed. This was read from the code. The reopen path was not stress-tested.
 7. **Public demo drives are not covered.** Every scenario uses private role-based drives. Public demo links are open to everyone by design.
 8. **Latency figures** come from a single shared machine and show the shape of the cost, not production capacity.
+
+## Addendum: integration review (tasks 1, 2, 3 and 8 merged)
+
+Re-running the capacity review on the merged code found that incident reports (task 1) were capped at 40 with up to eight events and 160-character notes each. At every cap with worst-case text that pushed the document to about 399 KB, past the 350,000-byte guard and almost at DynamoDB's 400 KB item limit. The cap is now 20 reports. With ordinary text the full-cap document is about 218 KB. With every field of every record at its maximum in 3-byte characters it is about 396 KB: the guard would refuse further writes with a clear message, and the database limit is still not reached. `scripts/stress-capacity.mjs` asserts both bounds. Resolved reports still count toward the cap until archiving exists (handoff task 5).
+
+Alerts (`note:` items) and live positions (`loc:` items) are separate items, so they do not change these figures. The merged suite passes `npm test` (76), `WARMROUTE_STORAGE=file npm test` (75 with one skip), `npm run stress:ci`, the local HTTP checks and every browser check.

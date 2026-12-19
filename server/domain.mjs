@@ -107,7 +107,7 @@ function counts(workspace) {
 
 export const INCIDENT_KINDS = ['lost', 'damaged', 'rejected', 'missing'];
 export const CONDITIONS = ['Usable', 'Damaged', 'Wrong size', 'Other'];
-const MAX_INCIDENTS = 40;
+const MAX_INCIDENTS = 20;
 const MAX_RECEIPT_CHANGES = 12;
 const MAX_INCIDENT_EVENTS = 8;
 
@@ -667,7 +667,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       }
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
       const incidents = next.incidents ??= [];
-      if (incidents.length >= MAX_INCIDENTS) throw new DomainError('This workspace holds up to 40 incident reports. Resolve and archive older ones first.', 409);
+      if (incidents.length >= MAX_INCIDENTS) throw new DomainError('This workspace holds up to 20 incident reports. Resolve and archive older ones first.', 409);
       const kind = choice(command.kind, INCIDENT_KINDS, 'Report type');
       const units = quantity(command.quantity);
       const note = cleanText(command.note, 'Description', 160);

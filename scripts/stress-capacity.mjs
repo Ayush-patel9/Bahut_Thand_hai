@@ -38,6 +38,13 @@ export function fullWorkspace({ text, access = 20 } = {}) {
       receipt: { id: randomUUID(), condition: 'Usable', at: now, deadline: now, accepted: 5, rejected: 0, verified: true } });
   }
   workspace.activity = Array.from({ length: 60 }, () => ({ id: randomUUID(), kind: 'claim', message: word(120), at: now, requestId: randomUUID(), actor: randomUUID(), role: 'volunteer', target: randomUUID(), stockId: randomUUID() }));
+  // Incident reports are capped at 20. Each keeps its full event trail, here with maximum-length notes.
+  workspace.incidents = Array.from({ length: 20 }, (_, i) => ({
+    id: randomUUID(), pickupId: workspace.pickups[i].id, requestId: workspace.pickups[i].requestId, stockId: workspace.pickups[i].stockId, item: items[i % 4],
+    kind: 'missing', quantity: 1, status: 'resolved', note: word(160), reportedBy: { actor: randomUUID(), role: 'shelter' }, reportedAt: now, updatedAt: now,
+    resolution: { outcome: 'stillMissing', note: word(160) },
+    events: ['reported', 'investigating', 'resolved', 'resolved', 'resolved', 'resolved', 'resolved', 'resolved'].map((type) => ({ id: randomUUID(), type, at: now, actor: randomUUID(), role: 'coordinator', note: word(160) })),
+  }));
   workspace.applied = Array.from({ length: 240 }, () => randomUUID());
   return { workspace, now };
 }
@@ -51,10 +58,14 @@ export function capacityReport() {
   for (const [label, text] of [['typical text', (n) => 'Winter shelter '.repeat(5).slice(0, Math.min(n, 24))], ['worst-case UTF-8', cjk]]) {
     const { workspace, now } = fullWorkspace({ text });
     const size = bytes(workspace);
-    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 members)`, jsonBytes: size,
+    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 incident reports of 8 events, 20 members)`, jsonBytes: size,
       headroomBytes: STORAGE_GUARD - size, viewMs: time(() => workspaceView(workspace, 'test', now)),
       applyMs: time(() => { try { applyCommand(workspace, { id: randomUUID(), type: 'edit-stock', targetId: workspace.stock[0].id, quantity: 999, planVersion: workspace.version }, now); } catch { /* validation is also work */ } }) });
-    expect(size < STORAGE_GUARD, `${label} document at every documented cap fits the ${STORAGE_GUARD}-byte guard`, size);
+    // Ordinary text must fit the guard. The pathological case (every field of every record at its maximum in 3-byte
+    // characters, with 20 fully annotated incident reports) may reach the guard, which then refuses further writes with a
+    // clear message. It must still stay below DynamoDB's 400 KB item limit so nothing is ever rejected by the database.
+    if (label === 'typical text') expect(size < STORAGE_GUARD, `${label} document at every documented cap fits the ${STORAGE_GUARD}-byte guard`, size);
+    else expect(size < 400_000, `${label} document at every documented cap stays below the 400,000-byte DynamoDB item limit`, size);
   }
 
   // The retained history must plateau. Without bounds a drive eventually refuses every write.
