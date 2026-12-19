@@ -8,6 +8,19 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'true'
     Description: Restrict new workspaces to expiring demo data for the public judging stack.
+  VapidPublicKey:
+    Type: String
+    Default: ''
+    Description: Optional Web Push (VAPID) public key. Leave all three VAPID values empty to keep push off.
+  VapidPrivateKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Optional VAPID private key. Never commit it. Generate a pair with npm run vapid.
+  VapidSubject:
+    Type: String
+    Default: ''
+    Description: Optional contact for push services, such as mailto:team@example.org.
 
 Conditions:
   PrivateDrivesEnabled: !Equals [!Ref DemoOnly, 'false']
@@ -49,6 +62,9 @@ Resources:
         Variables:
           WARMROUTE_TABLE: !Ref WorkspaceTable
           WARMROUTE_DEMO_ONLY: !Ref DemoOnly
+          VAPID_PUBLIC_KEY: !Ref VapidPublicKey
+          VAPID_PRIVATE_KEY: !Ref VapidPrivateKey
+          VAPID_SUBJECT: !Ref VapidSubject
       FunctionName: !Sub '${AWS::StackName}-app'
       Role: !GetAtt FunctionRole.Arn
       Events:

@@ -1,11 +1,12 @@
 import {Dispatch,Alerts} from './Dispatch.jsx';
+import { Notifications, useNotifications } from './Notifications.jsx';
 import { Passkey } from './Verify.jsx';
 import { SupplyDialog,RevisionDialog, Load } from './drive.jsx';
 import { Dialog, statusNames } from './ui.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowUpRight, Building2, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
+  ArrowUpRight, Bell, Building2, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
   LayoutGrid, Link2, Menu, Package, Plus, Snowflake, Truck, X,
 } from 'lucide-react';
 import '@fontsource-variable/manrope';
@@ -21,6 +22,7 @@ const pages = [
   { id: 'pickups', title: 'Pickups', icon: Truck },
   { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
   { id: 'activity', title: 'Activity', icon: History },
+  { id: 'notifications', title: 'Notifications', icon: Bell },
 ];
 
 class ApiError extends Error {
@@ -174,7 +176,7 @@ function Brand() {
   return <div className="brand"><span className="brand-mark"><Heart size={20} fill="none" strokeWidth={2.3} /><i /></span><strong>WarmRoute</strong></div>;
 }
 
-function Sidebar({ page, go, session, open, mobile, setMobile }) {
+function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
   const workspace = session?.workspace;
   return (
     <>
@@ -188,8 +190,8 @@ function Sidebar({ page, go, session, open, mobile, setMobile }) {
         </button>
         <nav aria-label="Main navigation">
           <p>WORKSPACE</p>
-          {pages.map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
-            aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{title}</button>)}
+          {pages.filter(({ id }) => id !== 'notifications' || (workspace && workspace.member.role !== 'demo')).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
+            aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{title}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread}</span>}</button>)}
         </nav>
         {workspace && <div className="sidebar-bottom">
           <button className="storage-card" type="button" onClick={() => open({ kind: 'workspace' })}>
@@ -378,6 +380,7 @@ function App() {
   }, [menu]);
 
   const workspace = session?.workspace;
+  const centre = useNotifications(session?.id, workspace);
   useEffect(()=>{
     setModal(null);
     setToast(null);
@@ -397,7 +400,7 @@ function App() {
         event.preventDefault();
         document.getElementById('main-content').focus();
       }}>Skip to content</a>
-      <Sidebar page={page} go={go} session={session} open={open} mobile={mobile} setMobile={setMobile} />
+      <Sidebar page={page} go={go} session={session} open={open} mobile={mobile} setMobile={setMobile} unread={centre.data?.unread ?? 0} />
       <div className="app-shell">
         <header className="topbar">
           <div className="breadcrumb">
@@ -441,6 +444,7 @@ function App() {
           <Alerts workspace={workspace} id={session?.id}/>
           {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
+          {workspace && page === 'notifications' && centre.available && <Notifications centre={centre} go={go} />}
         </main>
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}

@@ -7,7 +7,7 @@ await mkdir(target, { recursive: true });
 await cp('server', `${target}/server`, { recursive: true, filter: (name) => !name.endsWith('.test.mjs') });
 await cp('dist', `${target}/dist`, { recursive: true });
 const runtimeDependencies = Object.fromEntries(
-  ['@simplewebauthn/server','@aws-sdk/client-dynamodb', '@aws-sdk/lib-dynamodb'].map((name) => [
+  ['@simplewebauthn/server','@aws-sdk/client-dynamodb', '@aws-sdk/lib-dynamodb', 'web-push'].map((name) => [
     name, lockfile.packages[`node_modules/${name}`].version,
   ]),
 );

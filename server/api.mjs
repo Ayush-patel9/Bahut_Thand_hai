@@ -3,10 +3,11 @@ import {passkey} from './passkeys.mjs';
 import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
+import { changeNotifications, notify, readNotifications } from './notifications.mjs';
 
 export const MAX_BODY = 12_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey|\/notifications)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -55,6 +56,15 @@ export async function api({ method, path, body = '', authorization, origin, expe
 
     if (actionPath==='/passkey' && method==='POST')
       return json(200,await passkey(store,id,authorization,origin,expected,parseBody(body)));
+    if (actionPath === '/notifications') {
+      if (!['GET', 'POST'].includes(method)) throw new DomainError('Method unavailable.', 405);
+      const state = await store.get(id);
+      if (!state) throw new DomainError('Workspace not found.', 404);
+      const member = identify(state, authorization);
+      return json(200, { notifications: method === 'GET'
+        ? await readNotifications(store, id, state, member)
+        : await changeNotifications(store, id, state, member, parseBody(body), new Date().toISOString()) });
+    }
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
     const command = read ? null : parseBody(body);
@@ -68,6 +78,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       const current = expired(workspace,now);
       if (current !== workspace) {
         if (!await store.put(id,current,workspace.version)) continue;
+        await notify(store, id, workspace, current, { type: 'expire', actor: 'clock' });
         if (!read) continue;
       }
       if (read) return json(200,{workspace:view(current,member)});
@@ -90,6 +101,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);
       }
       if (next === workspace || await store.put(id, next, workspace.version)) {
+        if (next !== workspace) await notify(store, id, workspace, next, { type: command.type, actor: member.actor });
         return json(200, { workspace: view(next,member) });
       }
     }

@@ -362,3 +362,13 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .need-list button[aria-expanded=true] {background:#523186;color:white}
 .need-detail {padding:8px 4px 14px;font-size:13px}
 @media(max-width:800px){.map-grid{grid-template-columns:minmax(0,1fr)}.need-map.leaflet-container{height:270px}}
+.nav-badge { margin-left:auto; min-width:20px; height:20px; border-radius:10px; background:#bd2145; color:#fff; font-size:11px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; }
+.note-list { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:8px; }
+.note { display:flex; justify-content:space-between; gap:12px; border:1px solid #eae3f2; border-radius:10px; padding:12px 14px; background:#fff; flex-wrap:wrap; }
+.note.unread { border-color:#c9b6ea; background:#faf7fe; }
+.note.read { color:#6b6275; }
+.note p { margin:4px 0; }
+.note-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#bd2145; margin-left:8px; vertical-align:1px; }
+.note-actions { display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; }
+.notifications .confirm { display:flex; align-items:center; gap:10px; padding:6px 0; }
+.notifications .panel + .panel { margin-top:16px; }

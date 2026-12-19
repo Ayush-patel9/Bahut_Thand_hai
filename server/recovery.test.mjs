@@ -9,8 +9,9 @@ async function drive() {
   let state;
   const store={
     mode:'test',
-    get:async()=>structuredClone(state),
+    get:async(id)=>id?.startsWith('note:')?undefined:structuredClone(state),
     put:async(id,data,v)=>{
+      if(id.startsWith('note:'))return true;
       if(state?.version!==v)return false;
       state=structuredClone(data);
       return true;

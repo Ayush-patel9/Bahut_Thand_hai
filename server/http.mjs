@@ -34,6 +34,13 @@ const server = createServer(async (request, response) => {
   }
 });
 
+import { sweep } from './sweep.mjs';
+// The AWS deployment runs this from an EventBridge schedule. Locally a timer does the same job.
+const sweepEvery = Number(process.env.WARMROUTE_SWEEP_MS ?? 60000);
+if (sweepEvery > 0) {
+  setInterval(() => sweep(store).catch((error) => console.error('Sweep failed:', error.message)), sweepEvery).unref();
+}
+
 server.listen(Number(process.env.PORT || 8787), '127.0.0.1', () => {
   console.log(`WarmRoute API on http://127.0.0.1:${server.address().port} · ${store.mode}`);
 });

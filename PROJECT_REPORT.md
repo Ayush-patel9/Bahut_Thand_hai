@@ -419,3 +419,22 @@ WarmRoute helps student volunteers coordinate a winter drive when two people cla
 Check the live event window, check-in, student eligibility, AI disclosures and submission form. Verify signed-out repository and video links after separate publication approval. Review the recording duration and redact workspace links. Save the submission receipt. The organizer’s schedule and rules were checked on 19 December 2026 IST. The submission form is the source for the exact cutoff. See the [submission checks](docs/release/submission.md#submission-checks).
 
 OpenAI Codex assisted with implementation, review, tests and this handoff. The pre-existing dashboard artwork was generated using ImageGen. See [artwork credit](CREDITS.md) and [project credits](README.md#credits).
+
+## Notifications and reminders
+
+This section records the design for notifications (handoff task 3).
+
+| Concern | Decision |
+| --- | --- |
+| Recipients | `eventsFor(before, after, context)` compares the workspace before and after every committed change and names recipients by role, scope or member. Volunteers get only their own pickups, shelters only their own request, coordinators the drive. The actor is excluded. |
+| Events | route proposal, pickup time change, load change, cancellation, hand-over, reopen, collection, delivery (with shortfall), expiry, reroute legs, request edits, deadline reminder |
+| Preferences | `deadlines`, `expiries`, `deliveries`, `changes`, limited per role. A muted type is not recorded. |
+| Reminders | the existing sweep, 15 minutes before `pickupBy`. A `nextReminder` item attribute lets the DynamoDB scan find only due drives. Key `deadline:{pickup}:{pickupBy}` makes reruns idempotent. |
+| Outdated | A reminder carries `ref = pickupBy`. It is hidden when the pickup is no longer claimed or has a different `pickupBy`. |
+| Storage | `note:{drive}:{member}` item, optimistic version check, 40 alerts, 240 keys, 3 devices. |
+| Push | `web-push` with VAPID. Endpoint hosts are allow-listed. A 404 or 410 removes the device. Failures never fail the user's action. Mock mode for local and CI runs. |
+| Service worker | `push` shows the message, `notificationclick` focuses or opens the drive. |
+| IAM | no new permission: GetItem and PutItem already cover the items |
+| Verified | server tests (recipient scoping, preferences, repeated sweeps, changed deadline, bad subscriptions, access control), push tests, and a Chrome check with a stand-in subscription |
+
+Known limits: at-most-once delivery around a crash, no email or SMS fallback, no quiet hours, and push delivery is best effort (the browser or the device's power-saving mode may delay it).
