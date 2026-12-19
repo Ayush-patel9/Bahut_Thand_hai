@@ -122,3 +122,11 @@ A full pass over the completed tasks found four defects, each now fixed with a r
 - **Build.** The main bundle was over Vite's 500 kB warning. React and Leaflet now ship as separate long-cached chunks (main bundle about 216 kB). The service worker picks them up from `index.html`, so offline loading is unchanged.
 
 All of `npm test` (112), `WARMROUTE_STORAGE=file npm test` (111 plus one DynamoDB-only skip), `npm run build`, `npm run package:aws`, `npm run stress:ci` (304 checks), `scripts/local-checks.mjs`, `scripts/local-replay.mjs` and `npm run test:browser` pass.
+
+### Phase 7 handoff review
+
+- **Live routing.** Dispatch now shows volunteer, pickup, shelter and proposed-stop markers. It flags an ETA past the pickup cutoff or shelter deadline. The browser checks cover a failed first position update, reconnection, stale positions and the OSRM fallback. The server checks cover access, trip expiry, deactivation and route changes.
+- **Analytics.** A reroute counts as one original claim, while accepted quantities follow each completed leg. Geographic shortages compare compatible sizes. The report distinguishes missing history from zero and blocks export while the current filters are awaiting a result. Tests cover corrected and rerouted receipts, sample labelling, CSV and PDF, forecast scenarios and private-drive access.
+- **Defensive review.** Checked role and drive boundaries, passkey challenges, receipt-code lifecycle, live location retention, notifications and browser storage. The review added a stricter passkey challenge check, rotates receipt codes on reassignment, clears private views upon access denial and restricts push navigation to the app origin. The public package advisory check reported zero findings. The review used the source-first guidance from the [Cloudflare security audit skill](https://github.com/cloudflare/security-audit-skill/tree/ff8913ca900023b4b50b7d0db54fb9c321d7d29f).
+
+The review branch passed 114 tests with ExtendDB, 113 with file storage (one DynamoDB-only test skipped), the Chrome browser suite and 422 full stress checks. The packaged Lambda was exercised locally with ExtendDB. Live AWS and real Web Push delivery remain outside this local verification.

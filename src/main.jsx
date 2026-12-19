@@ -121,10 +121,27 @@ function useWorkspace() {
   }
 
   async function refresh(id) {
-    const data = await request(workspacePath(id));
-    setOffline(false);
-    update(id, data.workspace);
-    return data.workspace;
+    const current = generation.current;
+    try {
+      const data = await request(workspacePath(id));
+      if (current === generation.current) {
+        setOffline(false);
+        update(id, data.workspace);
+      }
+      return data.workspace;
+    } catch (error) {
+      if (current !== generation.current) throw error;
+      if ([401, 403, 404].includes(error.status)) {
+        sessionStorage.removeItem('snapshot-'+id);
+        sessionStorage.removeItem('pending-'+id);
+        sessionStorage.removeItem('analytics-'+id);
+        setSession(null);
+        setLoadError(error);
+      } else {
+        setOffline(true);
+      }
+      throw error;
+    }
   }
 
   useEffect(() => {
@@ -138,7 +155,7 @@ function useWorkspace() {
   useEffect(() => {
     if (!session?.id) return;
     const fetchLatest = () => {
-      if (document.visibilityState === 'visible') refresh(session.id).catch(() => setOffline(true));
+      if (document.visibilityState === 'visible') refresh(session.id).catch(() => {});
     };
     window.addEventListener("focus",fetchLatest);
     const timer = window.setInterval(fetchLatest, 15_000);

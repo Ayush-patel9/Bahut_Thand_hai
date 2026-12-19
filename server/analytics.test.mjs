@@ -103,6 +103,35 @@ test('an empty drive and a short history report zeros and say there is not enoug
   assert.ok(short.runout.every((row) => row.status !== 'estimate'));
 });
 
+test('rerouted deliveries keep one claim and use the original request for claim metrics', () => {
+  const { w, first, shelterA } = knownDrive();
+  const pickup = w.pickups.find(({ id }) => id === first);
+  const alternate = { ...w.requests.find(({ id }) => id === shelterA), id: randomUUID(), name: 'Alternate' };
+  w.requests.push(alternate);
+  w.pickups.splice(w.pickups.indexOf(pickup), 1,
+    { ...pickup, id: randomUUID(), quantity: 10, received: 8, revision: { rootId: first, previousId: first, fromRequestId: shelterA } },
+    { ...pickup, id: randomUUID(), quantity: 10, received: 8, requestId: alternate.id, revision: { rootId: first, previousId: first, fromRequestId: shelterA } });
+
+  const report = analyticsReport(w, readFilters({}, NOW), NOW);
+  assert.equal(report.totals.claims, 3);
+  assert.equal(report.totals.delivered, 26);
+  assert.equal(report.timing.pickup.count, 2);
+  assert.deepEqual(report.volunteers.rows.find(({ name }) => name === 'Asha'),
+    { name: 'Asha', trips: 1, completed: 1, items: 20, capacity: 25, loadFactor: 80, onTime: 100 });
+  const filtered = analyticsReport(w, readFilters({ shelter: alternate.name }, NOW), NOW);
+  assert.equal(filtered.totals.claims, 0);
+  assert.equal(filtered.totals.delivered, 8);
+});
+
+test('shortages only count stock that fits the requested sizes', () => {
+  let w = initialWorkspace('empty', T0);
+  w = step(w, { type: 'add-stock', name: 'Depot', area: 'East', item: 'Jackets', size: 'Adult M', quantity: 50, inspected: true }, T0);
+  w = step(w, { type: 'add-request', name: 'Shelter A', area: 'East', item: 'Jackets', size: 'Adult M', quantity: 10, priority: 'Normal' }, T0);
+  w = step(w, { type: 'add-request', name: 'Shelter B', area: 'East', item: 'Jackets', size: 'Adult L', quantity: 20, priority: 'Normal' }, T0);
+  const { shortages } = analyticsReport(w, readFilters({}, NOW), NOW);
+  assert.deepEqual(shortages, [{ locality: 'East', item: 'Jackets', need: 30, available: 10, shortage: 20 }]);
+});
+
 test('the seven-day forecast follows its stated method and labels each weather day', () => {
   const today = '2026-12-20';
   const now = '2026-12-20T06:30:00.000Z';
@@ -156,7 +185,8 @@ test('filters narrow every section and malformed filters are refused', () => {
   assert.deepEqual(day1.options.items, ['Blankets', 'Jackets']);
 
   for (const bad of [{ from: '2026-12-12', to: '2026-12-10' }, { from: '2026-02-30' }, { to: '12/10/2026' }, { from: '2026-01-01', to: '2026-12-12' },
-    { scenario: 'blizzard' }, { scenario: 'weather' }, { weather: [{ day: '2026-12-13', minimum: 'cold' }] }, { item: 'x'.repeat(31) }, { locality: 'a\nb' }, []]) {
+    { to: '2026-12-13' }, { scenario: 'blizzard' }, { scenario: 'constructor' }, { scenario: 'weather' },
+    { weather: [{ day: '2026-12-13', minimum: 'cold' }] }, { item: 'x'.repeat(31) }, { locality: 'a\nb' }, []]) {
     assert.throws(() => readFilters(bad, NOW), /filter|date|range|scenario|weather|object/i, JSON.stringify(bad));
   }
 });

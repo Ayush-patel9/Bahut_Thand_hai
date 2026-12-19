@@ -9,7 +9,11 @@ const ACTIVE = ['claimed', 'in_transit', 'return_due'];
 const STATES = ['sharing', 'paused', 'stopped'];
 const keyFor = (id, actor) => `loc:${id}:${actor}`;
 
-export const activeTrips = (workspace, actor) => workspace.pickups.filter((p) => p.owner === actor && ACTIVE.includes(p.status));
+const active = (pickup, now) => ACTIVE.includes(pickup.status) &&
+  !(pickup.status === 'claimed' && pickup.expiresAt && pickup.expiresAt <= now);
+const tripRoot = (pickup) => pickup.revision?.rootId ?? pickup.id;
+export const activeTrips = (workspace, actor, now = new Date().toISOString()) =>
+  workspace.pickups.filter((p) => p.owner === actor && active(p, now));
 
 function number(value, label, low, high) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < low || value > high) {
@@ -26,8 +30,6 @@ function requireDrive(workspace) {
 async function writeWithRetry(store, id, build) {
   for (let attempt = 0; attempt < 4; attempt++) {
     const current = await store.get(id);
-    // An expired item that DynamoDB has not reaped yet reads as missing but still blocks a fresh insert.
-    if (!current) await store.remove(id);
     const next = { ...build(current), version: (current?.version ?? 0) + 1 };
     if (await store.put(id, next, current?.version)) return next;
   }
@@ -44,8 +46,8 @@ export async function shareLocation(store, id, workspace, member, body, now) {
     await store.remove(key);
     return { state: 'stopped' };
   }
-  if (!activeTrips(workspace, member.actor).length) {
-    await store.remove(key);
+  const tripRoots = [...new Set(activeTrips(workspace, member.actor, now).map(tripRoot))];
+  if (!tripRoots.length) {
     throw new DomainError('Location sharing is only available during an active trip.', 409);
   }
   const fix = state === 'sharing' ? {
@@ -54,10 +56,12 @@ export async function shareLocation(store, id, workspace, member, body, now) {
     ...(body.accuracy !== undefined && { accuracy: Math.round(number(body.accuracy, 'Accuracy', 0, 100000)) }),
   } : {};
   const saved = await writeWithRetry(store, key, (current) => {
-    if (state === 'sharing' && body.consent !== true && !current?.consentAt) {
+    const hadConsent = current?.consentAt && (!current.tripRoots || current.tripRoots.some((root) => tripRoots.includes(root)));
+    if (state === 'sharing' && body.consent !== true && !hadConsent) {
       throw new DomainError('Confirm that you agree to share your location.');
     }
-    return { actor: member.actor, state, at: now, consentAt: current?.consentAt ?? now, ...fix };
+    return { actor: member.actor, state, at: now, tripRoots,
+      ...(hadConsent ? { consentAt: current.consentAt } : body.consent === true && { consentAt: now }), ...fix };
   });
   return { state: saved.state, at: saved.at };
 }
@@ -66,15 +70,19 @@ export async function readLocations(store, id, workspace, member, now) {
   requireDrive(workspace);
   if (!['coordinator', 'volunteer'].includes(member.role)) throw new DomainError('Your invite does not allow this action.', 403);
   const actors = new Map();
-  for (const p of workspace.pickups.filter((row) => ACTIVE.includes(row.status) && row.owner)) {
+  const allowed = new Set(workspace.access.filter((entry) => entry.role === 'volunteer' && !entry.disabled).map((entry) => entry.actor));
+  for (const p of workspace.pickups.filter((row) => allowed.has(row.owner) && active(row, now))) {
     if (member.role === 'volunteer' && p.owner !== member.actor) continue;
-    if (!actors.has(p.owner)) actors.set(p.owner, { volunteer: p.volunteer, pickupIds: [] });
-    actors.get(p.owner).pickupIds.push(p.id);
+    if (!actors.has(p.owner)) actors.set(p.owner, { volunteer: p.volunteer, pickups: [] });
+    actors.get(p.owner).pickups.push(p);
   }
-  const locations = await Promise.all([...actors].map(async ([actor, trip]) => {
+  const locations = await Promise.all([...actors].map(async ([actor, { volunteer, pickups }]) => {
+    const trip = { volunteer, pickupIds: pickups.map((pickup) => pickup.id) };
     const record = await store.get(keyFor(id, actor));
     const age = record ? Math.max(0, Math.round((Date.parse(now) - Date.parse(record.at)) / 1000)) : null;
-    if (!record || age > KEEP_SECONDS) return { actor, ...trip, state: 'off' };
+    if (!record || age > KEEP_SECONDS || (record.tripRoots && !pickups.some((pickup) => record.tripRoots.includes(tripRoot(pickup))))) {
+      return { actor, ...trip, state: 'off' };
+    }
     return { actor, ...trip, state: record.state, at: record.at, ageSeconds: age, stale: record.state === 'sharing' && age > STALE_SECONDS,
       ...(record.state === 'sharing' && { lat: record.lat, lon: record.lon, accuracy: record.accuracy }) };
   }));
@@ -84,7 +92,14 @@ export async function readLocations(store, id, workspace, member, now) {
 // Stop sharing for every volunteer whose last active trip ended in this change.
 export async function clearEnded(store, id, before, after) {
   const was = new Set(before.pickups.filter((p) => ACTIVE.includes(p.status) && p.owner).map((p) => p.owner));
-  for (const actor of was) {
-    if (!activeTrips(after, actor).length) await store.remove(keyFor(id, actor));
-  }
+  await Promise.all([...was].map(async (actor) => {
+    const allowed = after.access?.some((entry) => entry.actor === actor && !entry.disabled);
+    if (allowed && activeTrips(after, actor).length) return;
+    try {
+      await store.remove(keyFor(id, actor));
+    } catch (error) {
+      // Location cleanup follows the committed write. A storage failure must not turn a saved action into a failure.
+      console.error('Location cleanup failed:', error.name);
+    }
+  }));
 }

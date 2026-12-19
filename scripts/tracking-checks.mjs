@@ -66,7 +66,14 @@ try {
   assert.ok(await start.isDisabled(), 'sharing needs consent');
   assert.equal((await (await fetch(url + path + '/location', { headers: { authorization: 'Bearer ' + coordinator } })).json()).locations[0].state, 'off');
   await v.getByLabel(/I agree to share my location/).check();
+  await v.route(`**${path}/location`, async (route) => {
+    if (route.request().method() === 'POST') await route.abort();
+    else await route.continue();
+  });
   await start.click();
+  await v.getByText('Location update pending. It will retry when connected.').waitFor();
+  await v.unroute(`**${path}/location`);
+  await v.evaluate(() => window.dispatchEvent(new Event('online')));
   await v.getByText('Sharing your location with coordinators.').waitFor();
   assert.ok(await v.getByRole('button', { name: 'Pause', exact: true }).isVisible());
 
@@ -77,7 +84,17 @@ try {
   await panel.getByText(/Near 28\.670, 77\.22\d/).waitFor();
   await panel.getByText(/about 13 min by road/).waitFor();
   await panel.getByText(/To North depot/).waitFor();
+  const map = panel.getByRole('region', { name: 'Live trip map' });
+  await map.getByRole('button', { name: 'Ananya (volunteer)' }).waitFor();
+  await map.getByRole('button', { name: 'Pickup: North depot' }).waitFor();
+  await map.getByRole('button', { name: 'Shelter: Yamuna Night Shelter' }).waitFor();
   await c.screenshot({ path: process.env.WARMROUTE_SHOTS ? join(process.env.WARMROUTE_SHOTS, 'live-volunteers.png') : undefined });
+
+  // An estimate past the pickup cutoff is flagged before the deadline actually passes.
+  await c.route('https://router.project-osrm.org/**', (route) => route.fulfill({ json: { routes: [{ duration: 2400 }] } }));
+  await c.reload();
+  await c.getByRole('button', { name: 'Dispatch', exact: true }).first().click();
+  await c.locator('.live-trips').getByText('Estimated to miss the pickup cutoff').waitFor();
 
   // The road service is unavailable: a labelled straight-line estimate replaces it.
   await c.route('https://router.project-osrm.org/**', (route) => route.abort());
@@ -118,11 +135,23 @@ try {
   state = (await (await fetch(url + path + '/location', { headers: { authorization: 'Bearer ' + coordinator } })).json()).locations[0];
   assert.equal(state.state, 'off');
 
+  // Leaving Dispatch stops sharing even when the volunteer does not press Stop sharing.
+  await v.getByLabel(/I agree to share my location/).check();
+  await start.click();
+  await v.getByText('Sharing your location with coordinators.').waitFor();
+  await v.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Overview', exact: true }).click();
+  const locations = () => fetch(url + path + '/location', { headers: { authorization: 'Bearer ' + coordinator } }).then(r=>r.json());
+  for (let attempt = 0; (await locations()).locations[0].state !== 'off' && attempt < 20; attempt++) {
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.equal((await locations()).locations[0].state, 'off');
+  await v.getByRole('button', { name: 'Dispatch', exact: true }).first().click();
+
   // Mobile layout keeps both panels inside the viewport.
   await v.setViewportSize({ width: 390, height: 844 });
   assert.ok(await v.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
-  console.log('PASS live location consent, coordinator estimates, stale flag, pause, stop and role limits');
+  console.log('PASS live location consent, reconnect, trip markers, delay flag, estimate fallback, stale flag, pause, stop and role limits');
 } finally {
   await browser.close();
   server.kill();

@@ -170,14 +170,14 @@ export function Dispatch({workspace:w,id,send,busy,go}){
         }else window.alert('Browser notifications unavailable or denied.');
       }}>{t[15]} {alerts?'✓':'○'}</Button><Button onClick={()=>go('pickups')}>{t[16]}</Button></div>
       {!trips.length && <p>{t[29]}</p>}
-      {w.member.role!=='demo' && <ShareLocation id={id} trips={trips}/>}
+      <ShareLocation key={id} id={id} trips={trips}/>
       {trips.map(p=><div key={p.id} className="field-record"><b>{p.quantity} {itemLabel(w.requests.find(r=>r.id===p.requestId).item)} → {p.status==='return_due'?w.stock.find(r=>r.id===p.stockId).name:w.requests.find(r=>r.id===p.requestId).name}</b>
         <p>{p.status==='claimed'?t[25]:t[24]} · {new Date(p.status==='claimed'?p.pickupBy:p.eta).toLocaleString(lang+'-IN')}</p>
         {p.status==='claimed' && <Button disabled={busy} onClick={()=>send({type:'collect',targetId:p.id},t[28])}>{t[28]}</Button>}
         {p.proposal && <><p>{p.proposal.preview}</p>{['accept-plan','decline-plan'].map((type,i)=><Button key={type} disabled={busy} onClick={()=>send({type,targetId:p.id,proposalId:p.proposal.id},t[26+i])}>{t[26+i]}</Button>)}</>}
       </div>)}</section>}
     {w.member.role==='volunteer' && <MyProfile workspace={w} send={send} busy={busy}/>}
-    {w.member.role==='coordinator' && w.member.role!=='demo' && <LiveTrips id={id} workspace={w}/>}
+    {w.member.role==='coordinator' && <LiveTrips key={id} id={id} workspace={w}/>}
     <ShortageMap requests={w.requests.filter(r=>!r.archived)} items={w.catalog.items} demo={w.mode==="demo"} lang={lang} t={t} item={item} setItem={setItem}/>
     <div className="field-columns"><section className="panel"><h2>{t[3]}</h2>
       {s.regions.length===0 && <p>{t[14]}</p>}

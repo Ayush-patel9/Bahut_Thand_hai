@@ -31,7 +31,11 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const url=event.notification.data?.url||'/';
+  let url='/';
+  try {
+    const target=new URL(event.notification.data?.url||'/',location.origin);
+    if(target.origin===location.origin)url=target.href;
+  } catch {}
   event.waitUntil((async()=>{
     for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})){
       if(new URL(client.url).origin!==location.origin)continue;

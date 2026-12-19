@@ -60,7 +60,10 @@ function dynamoStore(table) {
           TableName: table,
           Item: item,
           ...(expectedVersion === undefined
-            ? { ConditionExpression: 'attribute_not_exists(id)' }
+            ? (id.startsWith('loc:') ? {
+                ConditionExpression: 'attribute_not_exists(id) OR expiresAt <= :now',
+                ExpressionAttributeValues: { ':now': Math.floor(Date.now() / 1000) },
+              } : { ConditionExpression: 'attribute_not_exists(id)' })
             : {
                 ConditionExpression: '#version = :expected AND (attribute_not_exists(expiresAt) OR expiresAt > :now)',
                 ExpressionAttributeNames: { '#version': 'version' },
@@ -78,7 +81,10 @@ function dynamoStore(table) {
 
 function fileStore(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const pathFor = (id) => resolve(directory, `${id}.json`);
+  const pathFor = (id) => {
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9:.-]*$/i.test(id)) throw new TypeError('Invalid storage key.');
+    return resolve(directory, `${id}.json`);
+  };
   const get = (id) => {
     try {
       return JSON.parse(readFileSync(pathFor(id), 'utf8'));

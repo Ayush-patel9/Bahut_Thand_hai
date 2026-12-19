@@ -383,6 +383,8 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 @media(max-width:560px){ .records-toolbar { flex-wrap:wrap; } .segmented { width:100%; } }
 .share-location .confirm { display:flex; align-items:flex-start; gap:10px; line-height:1.55; padding:6px 0; }
 .stale-flag { color:#9a4a00; font-weight:700; }
+.trip-pin { display:grid; place-items:center; border-radius:50%; background:#563487; color:white; border:2px solid white; font-weight:800; }
+.trip-pin:focus-visible { outline:3px solid #472464; outline-offset:2px; }
 .live-trips .field-record > div, .live-trips .field-record > small { display:block; margin-top:4px; }
 .nav-badge { margin-left:auto; min-width:20px; height:20px; border-radius:10px; background:#bd2145; color:#fff; font-size:11px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; padding:0 6px; }
 .note-list { list-style:none; margin:12px 0 0; padding:0; display:grid; gap:8px; }

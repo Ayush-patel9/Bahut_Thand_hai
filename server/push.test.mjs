@@ -21,7 +21,7 @@ test('subscriptions may only point at browser push services', () => {
   for (const host of ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'web.push.apple.com', 'wns2-par02p.notify.windows.com']) {
     assert.equal(cleanSubscription({ endpoint: `https://${host}/x`, keys }, env).endpoint, `https://${host}/x`);
   }
-  for (const endpoint of ['https://fcm.googleapis.com.evil.test/x', 'https://evilfcm.googleapis.com.example/x', 'https://localhost/x', 'ftp://fcm.googleapis.com/x']) {
+  for (const endpoint of ['https://fcm.googleapis.com.evil.test/x', 'https://evilfcm.googleapis.com.example/x', 'https://localhost/x', 'ftp://fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'https://fcm.googleapis.com/x#fragment']) {
     assert.throws(() => cleanSubscription({ endpoint, keys }, env), /unusable/, endpoint);
   }
   assert.throws(() => cleanSubscription({ endpoint: 'https://push.mock.test/x', keys }, {}), /unusable/, 'the mock host only exists in mock mode');

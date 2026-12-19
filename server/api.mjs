@@ -122,7 +122,7 @@ export async function api({ method, path, body = '', authorization, origin, expe
       if(next!==current && next.access) {
         for(const p of next.pickups) {
           if(p.status!=='in_transit') delete p.handoff;
-          else if(!p.handoff || p.revision?.changeId===command.id)
+          else if(!p.handoff || p.revision?.changeId===command.id || (command.type==='reassign' && command.targetId===p.id))
             p.handoff=randomUUID().replaceAll('-','').slice(0,12);
         }
       }

@@ -123,7 +123,7 @@ test('pause hides the position, stop deletes it and nothing but the latest fix i
   assert.equal(d.store.side.size, 1, 'one item per volunteer, never a trail');
   const [stored] = [...d.store.side.values()];
   assert.equal(stored.lat, 28.611, 'only the newest fix remains');
-  assert.deepEqual(Object.keys(stored).sort(), ['accuracy', 'actor', 'at', 'consentAt', 'lat', 'lon', 'state', 'version']);
+  assert.deepEqual(Object.keys(stored).sort(), ['accuracy', 'actor', 'at', 'consentAt', 'lat', 'lon', 'state', 'tripRoots', 'version']);
   const paused = await d.share(d.v, { state: 'paused' });
   assert.equal(paused.status, 200);
   const view = (await d.locations(d.key)).locations[0];
@@ -148,6 +148,18 @@ test('stale positions are flagged and old ones disappear', async () => {
   row = (await d.locations(d.key)).locations[0];
   assert.equal(row.state, 'off');
   assert.equal(row.lat, undefined);
+});
+
+test('deactivating a volunteer clears their live location and leaves the pickup reserved', async () => {
+  const d = await drive();
+  await d.act(d.v, 'claim', d.A);
+  await d.share(d.v, here);
+  const pickup = d.state().pickups[0];
+  await d.act(d.key, 'set-volunteer-active', { targetId: pickup.owner, active: false });
+  assert.equal(d.store.side.size, 0);
+  assert.deepEqual((await d.locations(d.key)).locations, []);
+  assert.equal((await d.share(d.v, here)).status, 403);
+  assert.equal(d.state().pickups[0].status, 'claimed');
 });
 
 test('delivery, release, cancellation and expiry stop sharing automatically', async () => {

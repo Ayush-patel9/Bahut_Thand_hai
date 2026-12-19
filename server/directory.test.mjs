@@ -18,7 +18,8 @@ async function drive() {
     },
   };
   const call = async (path, body, key, method = body ? 'POST' : 'GET') => {
-    const response = await api({ method, path, body: body && JSON.stringify(body), authorization: key && 'Bearer ' + key }, store);
+    const origin = 'http://localhost:8787';
+    const response = await api({ method, path, body: body && JSON.stringify(body), authorization: key && 'Bearer ' + key, origin, expected: origin }, store);
     return { status: response.statusCode, ...JSON.parse(response.body) };
   };
   const { id, key } = await call('/api/workspaces', { mode: 'empty' });
@@ -48,6 +49,17 @@ async function drive() {
 }
 
 const shelterFields = { name: 'Yamuna Night Shelter', area: 'Kashmere Gate', capacity: 80, hours: 'Daily 18:00–08:00', verified: true, mapPoint: [28.66, 77.23] };
+
+test('passkey sign-in requires a challenge ID issued by the service', async () => {
+  const d = await drive();
+  const path = d.path + '/passkey';
+  const options = await d.call(path, { mode: 'login' });
+  assert.equal(options.status, 200);
+  assert.match(options.nonce, /^[a-f0-9-]{36}$/);
+  const denied = await d.call(path, { mode: 'login', nonce: 'invalid-challenge', response: {} });
+  assert.equal(denied.status, 409);
+  assert.ok(d.items.has('auth:' + d.id + ':' + options.nonce), 'a rejected input does not consume the real challenge');
+});
 
 test('coordinators manage the shelter directory, nobody else can', async () => {
   const d = await drive();
@@ -184,6 +196,7 @@ test('deactivating a volunteer keeps the reservation unique until it is reassign
   assert.ok(code, 'the new driver receives the handoff code');
   assert.equal((await d.read(a.token)).workspace.pickups[0].handoff, undefined, 'the previous driver does not');
   assert.equal((await d.send(d.key, 'reassign', { targetId: pickupId, toActor: a.actor, planVersion: d.state().version })).status, 200, 'an in-transit load can be handed to another driver');
+  assert.notEqual((await d.read(a.token)).workspace.pickups[0].handoff, code, 'reassignment rotates the receipt code');
   assert.equal(d.state().pickups[0].assignments.length, 2);
 });
 

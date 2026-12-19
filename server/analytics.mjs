@@ -57,12 +57,15 @@ export function readFilters(input = {}, now = new Date().toISOString()) {
   const today = dayOf(now);
   const to = input.to === undefined || input.to === '' ? today : input.to;
   if (!isDay(to)) throw new DomainError('Choose a valid end date.');
+  if (to > today) throw new DomainError('The end date cannot be in the future.');
   const from = input.from === undefined || input.from === '' ? addDays(to, -(DEFAULT_RANGE_DAYS - 1)) : input.from;
   if (!isDay(from)) throw new DomainError('Choose a valid start date.');
   if (from > to) throw new DomainError('The start date must be on or before the end date.');
   if (spanDays(from, to) > MAX_RANGE_DAYS) throw new DomainError(`Choose a range of at most ${MAX_RANGE_DAYS} days.`);
   const scenario = input.scenario ?? 'typical';
-  if (scenario !== 'weather' && !SCENARIOS[scenario]) throw new DomainError('Choose a weather scenario.');
+  if (scenario !== 'weather' && (typeof scenario !== 'string' || !Object.hasOwn(SCENARIOS, scenario))) {
+    throw new DomainError('Choose a weather scenario.');
+  }
   let weather = [];
   if (input.weather !== undefined && input.weather !== null) {
     if (!Array.isArray(input.weather) || input.weather.length > FORECAST_DAYS) throw new DomainError('Weather must list up to seven days.');
@@ -103,8 +106,20 @@ export function analyticsReport(state, filters, now = new Date().toISOString()) 
   const requests = view.requests.filter(requestMatches);
   const pickups = view.pickups.filter((pickup) => requestMatches(requestById.get(pickup.requestId)));
   const lots = view.stock.filter(stockMatches);
-  // Legs of a changed delivery copy the parent's claim and collection times, so claims are counted once, on the original.
-  const original = (pickup) => !pickup.revision;
+  // A reroute replaces the original pickup with its legs. Group by the original ID before applying request filters.
+  const tripsById = new Map();
+  for (const pickup of view.pickups) {
+    const root = pickup.revision?.rootId ?? pickup.id;
+    const legs = tripsById.get(root) ?? [];
+    legs.push(pickup);
+    tripsById.set(root, legs);
+  }
+  const trips = [...tripsById].flatMap(([root, legs]) => {
+    const original = legs.find((leg) => !leg.revision || leg.revision.previousId === root) ?? legs[0];
+    const requestId = original.revision?.rootRequestId ?? original.revision?.fromRequestId ?? original.requestId;
+    return requestMatches(requestById.get(requestId)) ? [{ original, legs }] : [];
+  });
+  const claims = trips.filter(({ original }) => inRange(original.claimedAt));
 
   // Daily series for the selected range.
   const days = Array.from({ length: spanDays(from, to) }, (_, index) => addDays(from, index));
@@ -125,24 +140,25 @@ export function analyticsReport(state, filters, now = new Date().toISOString()) 
   }
   for (const pickup of pickups) {
     if (pickup.status === 'delivered') bump(deliveredAt(pickup), 'delivered', receivedOf(pickup));
-    if (original(pickup) && pickup.claimedAt) bump(pickup.claimedAt, 'claims', 1);
-    if (original(pickup) && !pickup.claimedAt && pickup.status !== 'open') undated.pickups += 1;
     if (pickup.expiredAt) bump(pickup.expiredAt, 'expiries', 1);
     if (pickup.missedAt) bump(pickup.missedAt, 'expiries', 1);
   }
+  for (const { original } of claims) bump(original.claimedAt, 'claims', 1);
+  undated.pickups = trips.filter(({ original }) => !original.claimedAt && original.status !== 'open').length;
   const series = [...daily.values()];
 
   // Deliveries inside the range: timing and punctuality.
-  const deliveries = pickups.filter((pickup) => pickup.status === 'delivered' && inRange(deliveredAt(pickup)));
+  const hasDelivery = (pickup) => pickup.status === 'delivered' && receivedOf(pickup) > 0;
+  const deliveries = pickups.filter((pickup) => hasDelivery(pickup) && inRange(deliveredAt(pickup)));
   const deadlineOf = (pickup) => pickup.receipt ? pickup.receipt.deadline : requestById.get(pickup.requestId)?.neededBy;
   const dated = deliveries.filter((pickup) => deadlineOf(pickup));
   const onTimeUnits = sum(dated.filter((pickup) => deliveredAt(pickup) <= deadlineOf(pickup)), receivedOf);
   const datedUnits = sum(dated, receivedOf);
   const minutesBetween = (start, end) => (Date.parse(end) - Date.parse(start)) / 60_000;
-  const pickupMinutes = pickups.filter((pickup) => original(pickup) && pickup.claimedAt && pickup.collectedAt && inRange(pickup.collectedAt))
+  const pickupMinutes = trips.map(({ original }) => original)
+    .filter((pickup) => pickup.claimedAt && inRange(pickup.collectedAt))
     .map((pickup) => minutesBetween(pickup.claimedAt, pickup.collectedAt));
   const deliveryMinutes = deliveries.filter((pickup) => pickup.collectedAt).map((pickup) => minutesBetween(pickup.collectedAt, deliveredAt(pickup)));
-  const claims = pickups.filter((pickup) => original(pickup) && inRange(pickup.claimedAt));
   const expired = pickups.filter((pickup) => inRange(pickup.expiredAt)).length;
   const missed = pickups.filter((pickup) => inRange(pickup.missedAt)).length;
 
@@ -150,7 +166,7 @@ export function analyticsReport(state, filters, now = new Date().toISOString()) 
   const cohort = requests.filter((request) => inRange(request.createdAt));
   const deliveriesFor = new Map();
   for (const pickup of pickups) {
-    if (pickup.status !== 'delivered') continue;
+    if (!hasDelivery(pickup)) continue;
     if (!deliveriesFor.has(pickup.requestId)) deliveriesFor.set(pickup.requestId, []);
     deliveriesFor.get(pickup.requestId).push(pickup);
   }
@@ -181,50 +197,55 @@ export function analyticsReport(state, filters, now = new Date().toISOString()) 
       firstDeliveryHours: percentile(firstHours, 0.5), served: firstHours.length };
   });
 
-  // Volunteers: trips claimed in the range. Load factor = items carried ÷ carrying capacity offered on those trips.
+  // Attribute trips to the volunteer who claimed them before any handovers.
   const profiles = new Map((state.volunteers ?? []).map((profile) => [profile.actor, profile]));
   const crew = new Map();
-  for (const pickup of claims) {
-    const key = pickup.owner ?? 'name:' + pickup.volunteer.trim().toLowerCase();
-    const row = crew.get(key) ?? { name: profiles.get(pickup.owner)?.name ?? pickup.volunteer, trips: 0, roots: new Set(), items: 0, capacity: 0, onTimeUnits: 0, datedUnits: 0 };
+  const claimActor = (pickup) => pickup.assignments?.[0]?.actor ?? pickup.owner;
+  for (const { original, legs } of claims) {
+    const owner = claimActor(original);
+    const volunteer = original.assignments?.[0]?.volunteer ?? original.volunteer;
+    const key = owner ?? 'name:' + volunteer.trim().toLowerCase();
+    const row = crew.get(key) ?? { name: profiles.get(owner)?.name ?? volunteer, trips: 0, completed: 0, items: 0, capacity: 0, onTimeUnits: 0, datedUnits: 0 };
+    const items = sum(legs, (pickup) => pickup.quantity);
     row.trips += 1;
-    row.items += pickup.quantity;
-    row.capacity += Math.max(pickup.capacity ?? pickup.quantity, pickup.quantity);
-    crew.set(key, row);
-  }
-  // Completion and punctuality follow the trip to its legs (which copy the claim time and driver), so a rerouted
-  // load still credits its driver once.
-  for (const pickup of pickups) {
-    if (pickup.status !== 'delivered' || !inRange(pickup.claimedAt)) continue;
-    const row = crew.get(pickup.owner ?? 'name:' + pickup.volunteer.trim().toLowerCase());
-    if (!row) continue;
-    row.roots.add(pickup.revision?.rootId ?? pickup.id);
-    const deadline = deadlineOf(pickup);
-    if (deadline) {
+    row.items += items;
+    row.capacity += Math.max(original.capacity ?? items, items);
+    if (legs.some(hasDelivery) && legs.every((leg) => ['delivered', 'returned_to_source'].includes(leg.status))) row.completed += 1;
+    for (const pickup of legs.filter(hasDelivery)) {
+      const deadline = deadlineOf(pickup);
+      if (!deadline) continue;
       row.datedUnits += receivedOf(pickup);
       if (deliveredAt(pickup) <= deadline) row.onTimeUnits += receivedOf(pickup);
     }
+    crew.set(key, row);
   }
-  const volunteerRows = [...crew.values()].map(({ onTimeUnits: punctual, datedUnits: due, roots, ...row }) => ({
-    ...row, completed: roots.size, loadFactor: rate(row.items, row.capacity), onTime: rate(punctual, due),
+  const volunteerRows = [...crew.values()].map(({ onTimeUnits: punctual, datedUnits: due, ...row }) => ({
+    ...row, loadFactor: rate(row.items, row.capacity), onTime: rate(punctual, due),
   })).sort((a, b) => b.items - a.items || a.name.localeCompare(b.name));
   const available = [...profiles.values()].filter((profile) => profile.active !== false && profile.availability !== 'unavailable');
-  const busyActors = new Set(claims.map((pickup) => pickup.owner).filter(Boolean));
+  const busyActors = new Set(claims.map(({ original }) => claimActor(original)).filter(Boolean));
 
   // Shortages now: uncovered need against stock available in the same locality, and across the drive.
   const shortageRows = new Map();
   for (const request of requests) {
     if (request.archived || request.remaining <= 0) continue;
     const key = request.area.trim().toLowerCase() + '\u0000' + request.item;
-    const row = shortageRows.get(key) ?? { locality: request.area, item: request.item, need: 0, available: 0 };
+    const row = shortageRows.get(key) ?? { locality: request.area, item: request.item, need: 0, sizes: new Map() };
     row.need += request.remaining;
+    const size = request.size || '';
+    row.sizes.set(size, (row.sizes.get(size) ?? 0) + request.remaining);
     shortageRows.set(key, row);
   }
-  for (const row of shortageRows.values()) {
-    row.available = sum(lots.filter((lot) => !lot.archived && lot.inspected !== false && lot.item === row.item && same(lot.area, row.locality)), (lot) => Math.max(0, lot.available));
-    row.shortage = Math.max(0, row.need - row.available);
-  }
-  const shortages = [...shortageRows.values()].sort((a, b) => b.shortage - a.shortage || b.need - a.need || a.locality.localeCompare(b.locality));
+  const shortages = [...shortageRows.values()].map(({ sizes, ...row }) => {
+    const localLots = lots.filter((lot) => !lot.archived && lot.inspected !== false && lot.item === row.item && same(lot.area, row.locality));
+    let available = 0, shortage = 0;
+    for (const [size, need] of sizes) {
+      const matching = sum(localLots.filter((lot) => (lot.size || '') === size), (lot) => Math.max(0, lot.available));
+      available += Math.min(need, matching);
+      shortage += Math.max(0, need - matching);
+    }
+    return { ...row, available, shortage };
+  }).sort((a, b) => b.shortage - a.shortage || b.need - a.need || a.locality.localeCompare(b.locality));
 
   // Run-out estimate per item: current available stock ÷ the average items delivered per day in the range.
   const items = [...new Set([...lots.map((lot) => lot.item), ...requests.map((request) => request.item)])].sort();
@@ -300,7 +321,7 @@ export function forecastDemand(requests, filters, today) {
   for (const request of history) perDay.set(dayOf(request.createdAt), (perDay.get(dayOf(request.createdAt)) ?? 0) + request.quantity);
   const method = `Baseline = average items requested per day over the ${FORECAST_HISTORY_DAYS} days before today (or since the first request, if later), `
     + 'with a range of ± one standard deviation. Each day is multiplied by its weather scenario. Requests created today are not used because the day is incomplete. The item, shelter and locality filters apply; the date range does not, because a forecast always starts tomorrow.';
-  const base = { method, historyDays, activeDays: perDay.size, window: `${start} to ${addDays(today, -1)} (IST)` };
+  const base = { method, historyDays, activeDays: perDay.size, window: `${first ?? start} to ${addDays(today, -1)} (IST)` };
   if (historyDays < MIN_HISTORY_DAYS || perDay.size < MIN_ACTIVE_DAYS) {
     return { ...base, status: 'insufficient',
       reason: `A forecast needs at least ${MIN_HISTORY_DAYS} days of request history with demand on ${MIN_ACTIVE_DAYS} or more days. This selection has ${historyDays} ${historyDays === 1 ? 'day' : 'days'} of history and demand on ${perDay.size}.` };

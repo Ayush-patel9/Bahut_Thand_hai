@@ -890,6 +890,7 @@ function reviseRun(next, command, now, extraIds) {
       eta:leg === 'send' ? secondETA : firstETA, quantity: amount, status: leg === 'back' ? 'return_due' : 'in_transit',
       ...(leg === 'back' && {returned:0}), updatedAt: now,
       revision: {changeId:id, previousId:parent.id, rootId:parent.revision?.rootId || parent.id, fromRequestId:source.id,
+        ...(parent.revision && {rootRequestId:parent.revision.rootRequestId ?? parent.revision.fromRequestId}),
         previousQuantity:parent.quantity, previousTotal:source.quantity, revisedTotal:sourceTotal, leg, at:now},
     });
   }

@@ -53,7 +53,7 @@ export default function Analytics({ workspace, id, create, busy }) {
   const today = useMemo(() => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10), []);
   const [preset, setPreset] = useState(14);
   const [filters, setFilters] = useState({ from: addDays(today, -13), to: today, item: '', shelter: '', locality: '', scenario: 'typical', weather: [] });
-  const [report, setReport] = useState(() => JSON.parse(sessionStorage.getItem('analytics-' + id) || 'null'));
+  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [stale, setStale] = useState(false);
@@ -66,15 +66,16 @@ export default function Analytics({ workspace, id, create, busy }) {
     setLoading(true);
     fetchReport(id, filters, AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
       .then((next) => {
+        if (controller.signal.aborted) return;
         setReport(next);
         setError(null);
         setStale(false);
-        sessionStorage.setItem('analytics-' + id, JSON.stringify(next));
       })
       .catch((failure) => {
         if (controller.signal.aborted) return;
         setError(failure);
-        setStale(!failure.status);
+        if ([401, 403, 404].includes(failure.status)) setReport(null);
+        setStale(true);
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -115,14 +116,15 @@ export default function Analytics({ workspace, id, create, busy }) {
   }
   const metric = Object.fromEntries(report.metrics.map((entry) => [entry.id, entry]));
   const isSample = /synthetic/i.test(report.title ?? '');
+  const exportDisabled = loading || Boolean(error);
 
   return (
     <div className={`analytics ${loading ? 'analytics-loading' : ''}`} aria-busy={loading}>
       <div className="view-heading">
         <div><h1>Analytics</h1><p>Observed results from this drive’s records. Estimates are kept separate and labelled.</p></div>
         <div className="record-actions">
-          <Button icon={Download} onClick={exportCsv}>Export CSV</Button>
-          <Button icon={FileText} onClick={exportPdf}>Export PDF</Button>
+          <Button icon={Download} onClick={exportCsv} disabled={exportDisabled}>Export CSV</Button>
+          <Button icon={FileText} onClick={exportPdf} disabled={exportDisabled}>Export PDF</Button>
         </div>
       </div>
 
@@ -190,7 +192,7 @@ export default function Analytics({ workspace, id, create, busy }) {
           table={<DataTable caption="Requests by priority" columns={['Priority', 'Requests', 'Requested', 'Delivered', 'Fulfilled', 'On time', 'Hours to first delivery']}
             rows={report.priorities.map((row) => [row.priority, row.requests, row.requested, row.delivered, show(row.fulfilment, '%'), show(row.onTime, '%'), show(row.firstDeliveryHours)])} />}>
           {report.priorities.some((row) => row.requests) ? <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={report.priorities.map((row) => ({ ...row, fulfilment: row.fulfilment ?? 0, onTime: row.onTime ?? 0 }))} margin={{ top: 18, right: 8, bottom: 0, left: -12 }} barGap={2}>
+            <BarChart data={report.priorities} margin={{ top: 18, right: 8, bottom: 0, left: -12 }} barGap={2}>
               <CartesianGrid vertical={false} stroke="#efecf3" />
               <XAxis dataKey="priority" tick={{ fontSize: 12, fill: '#4d3b60' }} tickLine={false} axisLine={{ stroke: '#d9d3e1' }} />
               <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={false} width={48} />

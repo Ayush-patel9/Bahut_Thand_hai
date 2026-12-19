@@ -33,7 +33,8 @@ export function cleanSubscription(value, env = process.env) {
   let url;
   try { url = new URL(endpoint); } catch { bad(); }
   const mock = pushMode(env) === 'mock' && url.hostname === MOCK_HOST;
-  if (url.protocol !== 'https:' || url.username || url.password || (!mock && !SERVICES.some((pattern) => pattern.test(url.hostname)))) bad();
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+      (!mock && !SERVICES.some((pattern) => pattern.test(url.hostname)))) bad();
   const base64url = /^[A-Za-z0-9_-]+={0,2}$/;
   if (!keys || typeof keys.p256dh !== 'string' || typeof keys.auth !== 'string' ||
       keys.p256dh.length > 140 || keys.auth.length > 40 || !base64url.test(keys.p256dh) || !base64url.test(keys.auth)) bad();

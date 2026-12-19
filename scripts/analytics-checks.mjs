@@ -114,6 +114,7 @@ try {
   await page.route('**/analytics', (route) => route.abort());
   await page.getByLabel('Filter by locality').selectOption({ index: 1 });
   await page.getByText(/Showing the report generated/).waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Export CSV' }).isDisabled(), 'stale figures cannot be exported for new filters');
   await page.unroute('**/analytics');
   await page.getByRole('button', { name: 'Retry' }).click();
   await page.locator('.analytics-error').waitFor({ state: 'detached' });
@@ -143,6 +144,10 @@ try {
   await empty.getByText('Not enough history for a forecast.').waitFor();
   await empty.getByText('No requests in this window').waitFor();
   assert.equal(await empty.getByText('Synthetic sample history.').count(), 0);
+  await empty.route('**/analytics', (route) => route.fulfill({ status: 403, json: { error: 'Access to analytics changed.' } }));
+  await empty.getByRole('button', { name: '30 days' }).click();
+  await empty.getByText('Access to analytics changed.').waitFor();
+  assert.equal(await empty.getByRole('button', { name: 'Export CSV' }).count(), 0, 'a denied report is removed');
   const volunteerKey = randomUUID();
   const invited = await post(`/api/workspaces/${id}/actions`, { id: randomUUID(), type: 'invite', key: volunteerKey, inviteRole: 'volunteer' }, key);
   assert.equal(invited.status, 200);
