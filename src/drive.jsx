@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { draft, previewStock, totals } from './tasks.mjs';
 import { ITEMS, alternateFor, applyCommand, workspaceView } from '../server/domain.mjs';
 import { Button, Dialog, ErrorMessage, ScheduleTime } from './ui.jsx';
+import { formatNumber, msg, t, tn } from './i18n.mjs';
 
 export function CopyText({ text, label }) {
   const [notice, setNotice] = useState('');
@@ -12,9 +13,9 @@ export function CopyText({ text, label }) {
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(text);
-            setNotice('Copied');
+            setNotice(t('Copied'));
           } catch {
-            setNotice('Select the message above and copy it manually.');
+            setNotice(t('Select the message above and copy it manually.'));
           }
         }}
       >
@@ -33,59 +34,53 @@ export function Load({ workspace, legs, preview = false, copy = false }) {
   const onboard = legs.reduce((sum, p) => sum + (p.status === 'in_transit' ? p.quantity : p.unaccounted), 0);
   const legsLeft = legs.filter((p) => p.status === 'in_transit').length;
   const instructions = legs
-    .map((p) => (p.revision.leg === 'back' ? 'Return ' : 'Deliver ') + p.quantity + ' to ' + destination(p))
+    .map((p) => t(p.revision.leg === 'back' ? 'Return {quantity} to {name}' : 'Deliver {quantity} to {name}', { quantity: p.quantity, name: destination(p) }))
     .join('. ');
   return (
     <section className="load">
       <strong>
-        {first.volunteer} · {first.revision.previousQuantity} {source.item.toLowerCase()} · {onboard}{' '}
-        {legs.some((p) => p.status === 'delivered' && p.unaccounted) ? 'still to resolve' : 'on board'}
+        {first.volunteer} · {formatNumber(first.revision.previousQuantity)} {t(source.item).toLowerCase()} · {legs.some((p) => p.status === 'delivered' && p.unaccounted) ? t('{count} still to resolve', { count: onboard }) : t('{count} on board', { count: onboard })}
       </strong>
       {!preview && (
         <div>
-          {legsLeft} delivery {legsLeft === 1 ? 'leg' : 'legs'} left
+          {tn(legsLeft, '{count} delivery leg left', '{count} delivery legs left')}
         </div>
       )}
       {legs.map((p) => (
         <div className="leg" key={p.id}>
           <span>
-            {{ keep: 'Keep', send: 'Send', back: 'Return' }[p.revision.leg]} · {destination(p)}
+            {{ keep: t('Keep'), send: t('Send'), back: t('Return') }[p.revision.leg]} · {destination(p)}
           </span>
-          <b>{p.quantity}</b>{p.eta && p.status==="in_transit" && <small>Est. <ScheduleTime at={p.eta}/></small>}
+          <b>{formatNumber(p.quantity)}</b>{p.eta && p.status==="in_transit" && <small>{t("Est.")} <ScheduleTime at={p.eta}/></small>}
           {p.status === 'delivered' && (
             <small>
-              {p.received} received · {p.returned ?? 0} returned
+              {t('{received} received · {returned} returned', { received: p.received, returned: p.returned ?? 0 })}
             </small>
           )}
           {p.revision.leg === 'back' && (
             <small>
-              {p.returned} returned · {p.unaccounted} due
+              {t("{returned} returned · {unaccounted} due",{returned:p.returned, unaccounted:p.unaccounted})}
             </small>
           )}
         </div>
       ))}
       {preview && !legs.some((p) => p.revision.leg === 'back') && (
         <div className="leg">
-          Return <b>0</b>
+          {t("Return")} <b>0</b>
         </div>
       )}
       {copy && (
         <p>
           {workspace.requests
             .filter((r) => legs.some((p) => p.requestId === r.id))
-            .map((r) => r.name + ' · ' + r.remaining + ' to assign')
+            .map((r) => r.name + ' · ' + t('{count} to assign', { count: r.remaining }))
             .join(' / ')}
         </p>
       )}
       {copy && legs.every((p) => p.status === 'in_transit' || (p.status === 'return_due' && !p.returned)) && (
         <CopyText
-          label="Copy handoff"
-          text={
-            first.volunteer +
-            ', ' +
-            instructions +
-            '. Record each receipt separately. Report actual counts and keep any balance for return.'
-          }
+          label={t("Copy handoff")}
+          text={first.volunteer + ', ' + instructions + t('. Record each receipt separately. Report actual counts and keep any balance for return.')}
         />
       )}
     </section>
@@ -114,7 +109,7 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
   let after, problem;
   if (value !== '' && (Number(value) < floor || Number(value) >= cap))
     problem =
-      Number(value) < floor ? 'Other commitments require at least ' + floor + '.' : 'Use Edit for this total.';
+      Number(value) < floor ? t('Other commitments require at least {floor}.', { floor }) : t('Use Edit for this total.');
   if (!problem && value !== '' && choice) {
     try {
       const next = applyCommand(
@@ -135,17 +130,13 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
       .join(',');
   return (
     <Dialog
-      title="Change delivery"
+      title={t("Change delivery")}
       description={
         source.name +
         ' · ' +
-        source.quantity +
-        ' requested · ' +
-        pickup.volunteer +
-        ' carrying ' +
-        pickup.quantity +
+        t('{quantity} requested · {volunteer} carrying {carrying}', { quantity: source.quantity, volunteer: pickup.volunteer, carrying: pickup.quantity }) +
         ' ' +
-        source.item.toLowerCase()
+        t(source.item).toLowerCase()
       }
       onClose={onClose}
       busy={busy}
@@ -154,14 +145,14 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
         onChange={() => setConfirmed(false)}
         onSubmit={(e) => {
           e.preventDefault();
-          if (after && confirmed) submit(command, privateDrive ? 'Sent to driver for approval.' : 'Delivery changed.');
+          if (after && confirmed) submit(command, privateDrive ? msg('Sent to driver for approval.') : msg('Delivery changed.'));
         }}
       >
         <p className="form-hint">
-          {source.delivered} received · {others} held by others · Minimum {floor}
+          {t("{delivered} received · {others} held by others · Minimum {floor}",{delivered:source.delivered, others, floor})}
         </p>
         <label>
-          New total requested from this drive, including items already received
+          {t("New total requested from this drive, including items already received")}
           <input
             type="number"
             required
@@ -173,18 +164,18 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
           />
         </label>
         <fieldset className="choices">
-          <legend>Where should extra items go?</legend>
-          <small>Priority first, then deadline. Check the site, fit and journey directly.</small>
-          {!candidates.length && <p>No other shelter has unassigned need for this item.</p>}
+          <legend>{t("Where should extra items go?")}</legend>
+          <small>{t("Priority first, then deadline. Check the site, fit and journey directly.")}</small>
+          {!candidates.length && <p>{t("No other shelter has unassigned need for this item.")}</p>}
           {candidates.map((r) => (
             <label key={r.id}>
               <input type="radio" name="site" checked={choice === r.id} onChange={() => setChoice(r.id)} />
               <span>
-                {r.name} · {r.area} · {r.remaining} {r.item.toLowerCase()} needed · {r.priority}
+                {t('{name} · {area} · {remaining} {item} needed · {priority}', { name: r.name, area: r.area, remaining: r.remaining, item: t(r.item).toLowerCase(), priority: t(r.priority) })}
                 {r.neededBy && (
                   <>
                     {' '}
-                    · {r.overdue ? 'Was due' : 'Due'} <ScheduleTime at={r.neededBy} />
+                    · {r.overdue ? t('Was due') : t('Due')} <ScheduleTime at={r.neededBy} />
                   </>
                 )}
               </span>
@@ -192,7 +183,7 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
           ))}
           <label>
             <input type="radio" name="site" checked={choice === 'return'} onChange={() => setChoice('return')} />
-            Return all extra items
+            {t("Return all extra items")}
           </label>
         </fieldset>
         <ErrorMessage message={problem || error} />
@@ -209,9 +200,8 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
                 return null;
               return (
                 <p className="delta" key={r.id}>
-                  {r.name} · Reserved {old.reserved} → {r.reserved} · To assign {old.remaining} → {r.remaining} ·
-                  Planned {old.planned} → {r.planned}
-                  {routes(workspace, r.id) !== routes(after, r.id) && ' · Suggestions changed'}
+                  {t("{name} · Reserved {reserved} → {reserved2} · To assign {remaining} → {remaining2} · Planned {planned} → {planned2}",{name:r.name, reserved:old.reserved, reserved2:r.reserved, remaining:old.remaining, remaining2:r.remaining, planned:old.planned, planned2:r.planned})}
+                  {routes(workspace, r.id) !== routes(after, r.id) && ' · ' + t('Suggestions changed')}
                 </p>
               );
             })}
@@ -227,14 +217,14 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
               setConfirmed(e.target.checked);
             }}
           />
-          {privateDrive ? 'I checked destinations and estimated travel. Request driver approval.' : 'I confirmed the change with the driver and every affected shelter.'}
+          {privateDrive ? t('I checked destinations and estimated travel. Request driver approval.') : t('I confirmed the change with the driver and every affected shelter.')}
         </label>
         <div className="dialog-actions">
           <Button disabled={busy} onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" type="submit" disabled={busy || !after || !confirmed}>
-            {privateDrive ? 'Request approval' : 'Confirm change'}
+            {privateDrive ? t('Request approval') : t('Confirm change')}
           </Button>
         </div>
       </form>
@@ -245,34 +235,34 @@ export function RevisionDialog({ modal, workspace, onClose, submit, busy, error 
 export function Needs({ workspace, open, assign, inspect }) {
   return (
     <section className="panel breakdown">
-      <h2>What the drive needs</h2>
-      <p>Gaps use today’s available stock. Check pending returns before collecting more.</p>
+      <h2>{t("What the drive needs")}</h2>
+      <p>{t("Gaps use today’s available stock. Check pending returns before collecting more.")}</p>
       {(workspace.catalog?.items ?? ITEMS).map((item) => {
         const { gap, ready, help, pending } = totals(workspace, item);
         const batches = workspace.stock.filter((s) => s.item === item && s.quantity < 999 && !s.archived);
         return (
           <div className="item-line" key={item}>
-            <strong>{item}</strong>
+            <strong>{t(item)}</strong>
             <Button disabled={!gap} onClick={() => open({ kind: 'draft', item })}>
-              {gap} more needed
+              {t("{gap} more needed",{gap})}
             </Button>
             <Button disabled={!ready} onClick={() => assign(item)}>
-              {ready} ready to assign
+              {t("{ready} ready to assign",{ready})}
             </Button>
             <Button disabled={!help} onClick={() => inspect(item, 'help')}>
-              {help} {help === 1 ? 'needs' : 'need'} help
+              {tn(help, '{count} needs help', '{count} need help')}
             </Button>
             <Button disabled={!pending} onClick={() => inspect(item, 'returns')}>
-              {pending} awaiting return
+              {t("{pending} awaiting return",{pending})}
             </Button>
             {gap > 0 && (
               <Button
                 variant="quiet"
                 disabled={!batches.length}
-                title={batches.length ? 'Preview donation' : 'Add an eligible batch first'}
+                title={batches.length ? t('Preview donation') : t('Add an eligible batch first')}
                 onClick={() => open({ kind: 'preview', item })}
               >
-                What if we collect more?
+                {t("What if we collect more?")}
               </Button>
             )}
           </div>
@@ -292,14 +282,14 @@ export function SupplyDialog({ workspace, modal, onClose }) {
   const text = draft(workspace, item, point);
   return kind === 'draft' ? (
     <Dialog
-      title={'Collect ' + item.toLowerCase()}
-      description="Snapshot only. Copying records no donation."
+      title={t('Collect {item}', { item: t(item).toLowerCase() })}
+      description={t("Snapshot only. Copying records no donation.")}
       onClose={onClose}
     >
       <label>
-        Collection point (optional)
+        {t("Collection point (optional)")}
         <select value={point} onChange={(e) => setPoint(e.target.value)}>
-          <option value="">Leave out</option>
+          <option value="">{t("Leave out")}</option>
           {[...new Set(workspace.stock.filter((s) => !s.archived).map((s) => s.name))]
             .filter((n) => !/(https?:|#workspace=)/i.test(n))
             .map((n) => (
@@ -308,20 +298,20 @@ export function SupplyDialog({ workspace, modal, onClose }) {
         </select>
       </label>
       {text ? (
-        <CopyText key={text} label="Copy collection message" text={text} />
+        <CopyText key={text} label={t("Copy collection message")} text={text} />
       ) : (
-        <p>Current stock covers this need.</p>
+        <p>{t("Current stock covers this need.")}</p>
       )}
     </Dialog>
   ) : (
     <Dialog
-      title="What if we collect more?"
-      description={'Preview only · ' + item + ' · Version ' + workspace.version}
+      title={t("What if we collect more?")}
+      description={t('Preview only · {item} · Version {version}', { item: t(item), version: workspace.version })}
       onClose={onClose}
     >
       <form onSubmit={(e) => e.preventDefault()}>
         <label>
-          Existing batch
+          {t("Existing batch")}
           <select
             value={batch?.id}
             onChange={(e) => {
@@ -331,13 +321,13 @@ export function SupplyDialog({ workspace, modal, onClose }) {
           >
             {batches.map((s, i) => (
               <option key={s.id} value={s.id}>
-                {s.name} · {s.area} · {s.quantity} logged · #{i + 1}
+                {t('{name} · {area} · {quantity} logged · #{number}', { name: s.name, area: s.area, quantity: s.quantity, number: i + 1 })}
               </option>
             ))}
           </select>
         </label>
         <label>
-          Extra {item.toLowerCase()} (1–{999 - batch.quantity})
+          {t('Extra {item} (1–{max})', { item: t(item).toLowerCase(), max: 999 - batch.quantity })}
           <input
             type="number"
             autoFocus
@@ -347,11 +337,11 @@ export function SupplyDialog({ workspace, modal, onClose }) {
             onChange={(e) => setAmount(e.target.value)}
           />
         </label>
-        {amount && !after && <ErrorMessage message="Enter a whole quantity within the batch limit." />}
+        {amount && !after && <ErrorMessage message={t("Enter a whole quantity within the batch limit.")} />}
         {after && (
           <div className="load" aria-live="polite">
             <strong>
-              Supply gap · {totals(workspace, item).gap} → {totals(after, item).gap}
+              {t("Supply gap · {gap} → {gap2}",{gap:totals(workspace, item).gap, gap2:totals(after, item).gap})}
             </strong>
             {after.requests
               .filter((r) => r.item === item)
@@ -362,16 +352,16 @@ export function SupplyDialog({ workspace, modal, onClose }) {
                   w.matches
                     .filter((m) => m.requestId === r.id)
                     .map((m) => w.stock.find((s) => s.id === m.stockId).name + ' × ' + m.quantity)
-                    .join(', ') || 'None';
+                    .join(', ') || t('None');
                 return (
                   <div className="leg" key={r.id}>
                     {r.name}
                     <b>
-                      {old.planned} → {r.planned} ({delta > 0 ? '+' : ''}
-                      {delta})
+                      {formatNumber(old.planned)} → {formatNumber(r.planned)} ({delta > 0 ? '+' : ''}
+                      {formatNumber(delta)})
                     </b>
                     <small>
-                      {r.delivered} received · {r.reserved} reserved
+                      {t("{delivered} received · {reserved} reserved",{delivered:r.delivered, reserved:r.reserved})}
                     </small>
                     {sources(workspace) !== sources(after) && (
                       <small>
@@ -382,11 +372,11 @@ export function SupplyDialog({ workspace, modal, onClose }) {
                 );
               })}
             <small>
-              Checked <ScheduleTime at={workspace.checkedAt} />. Log actual donations through New entry.
+              {t("Checked")} <ScheduleTime at={workspace.checkedAt} />{t(". Log actual donations through New entry.")}
             </small>
           </div>
         )}
-        <Button onClick={onClose}>Close preview</Button>
+        <Button onClick={onClose}>{t("Close preview")}</Button>
       </form>
     </Dialog>
   );

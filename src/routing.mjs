@@ -1,4 +1,5 @@
 // Route estimates for live trips. Pure helpers so they can be tested without a browser.
+import { t } from './i18n.mjs';
 const RADIUS_KM = 6371;
 const FALLBACK_KMH = 22;
 
@@ -48,7 +49,7 @@ export async function roadSeconds(points, fetcher = fetch) {
 }
 
 export function ageLabel(seconds) {
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  return `${Math.round(seconds / 3600)} h ago`;
+  if (seconds < 60) return t('{count}s ago', { count: seconds });
+  if (seconds < 3600) return t('{count} min ago', { count: Math.round(seconds / 60) });
+  return t('{count} h ago', { count: Math.round(seconds / 3600) });
 }

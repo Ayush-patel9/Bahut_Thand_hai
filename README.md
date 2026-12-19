@@ -57,7 +57,7 @@ The other action counts separate stock ready for assignment, missed or reopened 
 - **Shortage map.** Open Dispatch in a fresh demo. Filter by item and priority, then select a numbered pin or area in the ranked list. Heat shows relative concentrations of outstanding items. Counts include reserved items until receipt. Requests awaiting verification are counted separately. The item filter also controls the area breakdown below the map.
 - **Adding a location.** Under Shelter requests, add or edit a request and expand Map location. Use a public area center. Members see coordinates rounded to two decimals. Both fields can be cleared. Requests without coordinates stay in the unmapped list. Changing the weather city leaves the map fitted to the actual drive.
 - **Map privacy.** Leaflet and Leaflet.heat draw the counts locally. Private drives start with streets off. Choosing Show streets sends the visible map area to [OpenStreetMap](https://www.openstreetmap.org/copyright) through tile requests. Demos load streets automatically. Pins and the list still work if tiles fail. Follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when hosting.
-- **Weather and routing.** In Dispatch choose English, Hindi or Bengali for the field controls, then Delhi NCR or Kolkata. **Check weather** queries Open-Meteo for the city center. **Road times** sends only the public meeting coordinates you enter to the OSRM demo server. This route preview checks up to six stops against deadlines, excludes traffic and service time, and does not update a driver’s assignment. Use **Estimate** if the provider is unavailable.
+- **Weather and routing.** Pick the language in the header (it applies everywhere), then in Dispatch choose Delhi NCR or Kolkata. **Check weather** queries Open-Meteo for the city center. **Road times** sends only the public meeting coordinates you enter to the OSRM demo server. This route preview checks up to six stops against deadlines, excludes traffic and service time, and does not update a driver’s assignment. Use **Estimate** if the provider is unavailable.
 - **Pledges.** Coordinators record pledges against an existing lot. Only inspected, accepted quantities enter stock.
 
 ### Limits and assumptions
@@ -237,3 +237,25 @@ npm run build && node scripts/analytics-checks.mjs
 ```
 
 See the [project report](PROJECT_REPORT.md#analytics-and-demand-forecasting) for each calculation, the API and the limits.
+
+## Languages and accessibility
+
+The whole app is available in **English, Hindi (हिन्दी) and Bengali (বাংলা)**.
+
+- **Switcher.** The language menu sits in the header of every page. The choice is saved in the browser (`warmroute-language`), restored on reload, and sets `<html lang>`. With no saved choice the browser's own language is used when it is one of the three, otherwise English. A screen reader hears “Language changed to …” after a switch.
+- **What is translated.** Inventory, requests, pickups, dialogs, validation and server error messages, alerts and notifications, incident reports, analytics (labels, notes, chart summaries), directories, imports and empty states. Dates, times and numbers follow the language (Hindi and Bengali dates, Bengali digits). Times stay in the time zone each screen already names (India time for analytics and alerts).
+- **What is never translated.** Names and other text people type (shelters, volunteers, collection points, areas, notes, report descriptions), and the demo records' names. A message the server wrote earlier (for example an activity line) is shown in the reader's language with those names carried across unchanged.
+- **Exports stay in English.** CSV and Excel import templates, column headers, CSV and PDF exports are data-interchange files and keep English labels (the PDF uses a Latin font). Their on-screen controls are translated.
+- **How it works.** `src/i18n.mjs` is one small translation layer (no framework): the English sentence is the key, `t('… {name}', { name })` fills values, `tn` picks plurals and `tm` translates sentences composed by the server by matching them against the same dictionaries (`src/locales/hi.mjs`, `src/locales/bn.mjs`). A missing entry falls back to English, and `server/i18n.test.mjs` fails when any sentence found by `scripts/i18n-extract.mjs` lacks a Hindi or Bengali entry or drops a `{placeholder}`.
+- **Adding a sentence.** Write it in English with `t()`, run `node scripts/i18n-extract.mjs --list` to see what is missing, then add the Hindi and Bengali text to the two locale files.
+- **Keyboard and screen readers.** A skip link opens each page; every control is reachable and operable by keyboard with a visible focus ring; dialogs are native modal dialogs (focus moves in, Escape closes and returns focus to the control that opened it); toasts, errors, counts and the language change are announced through live regions; icon-only buttons have labels. The shortage map is a labelled region whose text alternative is the list of areas beside it (pins are keyboard-focusable and the list expands each area's details); every chart has a written summary and a table view.
+- **Layout.** Pages are checked from 360 px upward in all three languages with no horizontal scrolling.
+
+```bash
+node --test server/i18n.test.mjs
+npm run build && node scripts/language-checks.mjs && node scripts/accessibility-checks.mjs
+```
+
+`language-checks.mjs` completes a claim and a delivery in each language, reloads to confirm the language and typed names persist, and checks browser-language detection. `accessibility-checks.mjs` runs [axe-core](https://github.com/dequelabs/axe-core) (WCAG 2.0–2.2 A/AA and best-practice rules, including colour contrast) on every page and dialog in all three languages at 1280 px and 360 px against demo, sample-history and private drives, scans for interface text left in English, and drives the skip link, a dialog and the map data with the keyboard alone.
+
+Known limits: axe-core finds roughly the machine-checkable share of problems, so a real screen reader pass is still worth doing before a release. Hindi and Bengali were written for this project (no professional translation review). Server messages that embed a custom value that is itself a sentence (for example a free-text note) are shown as typed. The map tiles and the OpenStreetMap credit stay in English.

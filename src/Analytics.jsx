@@ -4,18 +4,19 @@ import { CalendarRange, ChartColumn, CloudSnow, Download, FileText, FlaskConical
 import { SCENARIOS, addDays } from '../server/analytics.mjs';
 import { analyticsCsv, analyticsPdf, dataLabel } from '../server/analytics-export.mjs';
 import { Button, Empty, ErrorMessage, Pill, Select } from './ui.jsx';
+import { dateTime, formatNumber, msg, t, tm, tn } from './i18n.mjs';
 
 // Categorical slots 1 and 2 of the validated reference palette (blue, orange) and a muted estimate fill.
 const SERIES = { first: '#257de0', second: '#f47230', estimate: '#b9b0cc', estimateInk: '#6d5f86' };
 const PRESETS = [7, 14, 30, 90];
 // Bars grow into place unless the reader asked the system for reduced motion.
 const animate = typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-const number = new Intl.NumberFormat('en-IN');
-const shortDay = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const longDay = new Intl.DateTimeFormat('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const number = { format: (value) => formatNumber(value) };
+const shortDay = { format: (date) => dateTime(date, { day: 'numeric', month: 'short', timeZone: 'UTC' }) };
+const longDay = { format: (date) => dateTime(date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) };
 const asDate = (day) => new Date(day + 'T00:00:00Z');
 const formatDay = (day) => shortDay.format(asDate(day));
-const show = (value, unit) => value === null || value === undefined ? 'n/a' : unit === '%' ? `${value}%` : unit === 'min' ? `${value} min` : number.format(value);
+const show = (value, unit) => value === null || value === undefined ? t('n/a') : unit === '%' ? `${formatNumber(value)}%` : unit === 'min' ? t('{count} min', { count: value }) : number.format(value);
 
 function download(name, parts, type) {
   const address = URL.createObjectURL(new Blob(parts, { type }));
@@ -34,7 +35,7 @@ async function fetchReport(id, filters, signal) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.analytics) {
-    const error = new Error(data.error || 'Analytics could not load. Check your connection and try again.');
+    const error = new Error(data.error || msg('Analytics could not load. Check your connection and try again.'));
     error.status = response.status;
     throw error;
   }
@@ -44,9 +45,9 @@ async function fetchReport(id, filters, signal) {
 // Where the drive is: the average of its public area points, or central Delhi.
 function driveCentre(workspace) {
   const points = [...workspace.requests, ...workspace.stock].map((entry) => entry.mapPoint).filter(Boolean);
-  if (!points.length) return { lat: 28.61, lon: 77.21, label: 'Delhi NCR (default)' };
+  if (!points.length) return { lat: 28.61, lon: 77.21, label: msg('Delhi NCR (default)') };
   const mean = (index) => points.reduce((total, point) => total + point[index], 0) / points.length;
-  return { lat: Number(mean(0).toFixed(2)), lon: Number(mean(1).toFixed(2)), label: 'the drive’s area' };
+  return { lat: Number(mean(0).toFixed(2)), lon: Number(mean(1).toFixed(2)), label: msg('the drive’s area') };
 }
 
 export default function Analytics({ workspace, id, create, busy }) {
@@ -100,7 +101,7 @@ export default function Analytics({ workspace, id, create, busy }) {
       setWeatherState({ at: new Date().toISOString(), place: centre.label });
       change({ scenario: 'weather', weather });
     } catch {
-      setWeatherState({ error: 'The weather forecast is unavailable. Choose a fixed scenario instead.' });
+      setWeatherState({ error: msg('The weather forecast is unavailable. Choose a fixed scenario instead.') });
     }
   }
 
@@ -110,8 +111,8 @@ export default function Analytics({ workspace, id, create, busy }) {
 
   if (!report) {
     return <section className="panel loading-state" aria-live="polite">
-      <h1>Analytics</h1>
-      {error ? <><ErrorMessage message={error.message} /><Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button></> : <p>Loading drive analytics…</p>}
+      <h1>{t("Analytics")}</h1>
+      {error ? <><ErrorMessage message={tm(error.message)} /><Button onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button></> : <p>{t("Loading drive analytics…")}</p>}
     </section>;
   }
   const metric = Object.fromEntries(report.metrics.map((entry) => [entry.id, entry]));
@@ -121,125 +122,125 @@ export default function Analytics({ workspace, id, create, busy }) {
   return (
     <div className={`analytics ${loading ? 'analytics-loading' : ''}`} aria-busy={loading}>
       <div className="view-heading">
-        <div><h1>Analytics</h1><p>Observed results from this drive’s records. Estimates are kept separate and labelled.</p></div>
+        <div><h1>{t("Analytics")}</h1><p>{t("Observed results from this drive’s records. Estimates are kept separate and labelled.")}</p></div>
         <div className="record-actions">
-          <Button icon={Download} onClick={exportCsv} disabled={exportDisabled}>Export CSV</Button>
-          <Button icon={FileText} onClick={exportPdf} disabled={exportDisabled}>Export PDF</Button>
+          <Button icon={Download} onClick={exportCsv} disabled={exportDisabled}>{t("Export CSV")}</Button>
+          <Button icon={FileText} onClick={exportPdf} disabled={exportDisabled}>{t("Export PDF")}</Button>
         </div>
       </div>
 
       {report.synthetic && <div className="analytics-banner" role="note">
         <FlaskConical size={18} aria-hidden="true" />
-        <p><strong>{isSample ? 'Synthetic sample history.' : 'Demo data.'}</strong> {dataLabel(report).replace(/^Demo or synthetic sample data\. /, '')}</p>
-        {!isSample && create && <Button disabled={busy} onClick={() => create('history')}>Open a 4-week sample</Button>}
+        <p><strong>{isSample ? t('Synthetic sample history.') : t('Demo data.')}</strong> {tm(dataLabel(report).replace(/^Demo or synthetic sample data\. /, ''))}</p>
+        {!isSample && create && <Button disabled={busy} onClick={() => create('history')}>{t("Open a 4-week sample")}</Button>}
       </div>}
 
-      <section className="analytics-filters" aria-label="Analytics filters">
-        <div className="segmented" role="group" aria-label="Date range">
+      <section className="analytics-filters" aria-label={t("Analytics filters")}>
+        <div className="segmented" role="group" aria-label={t("Date range")}>
           {PRESETS.map((days) => <button key={days} type="button" aria-pressed={preset === days} className={preset === days ? 'segment-on' : undefined}
-            onClick={() => choosePreset(days)}>{days} days</button>)}
+            onClick={() => choosePreset(days)}>{t("{days} days",{days})}</button>)}
         </div>
-        <label className="analytics-date"><span>From</span>
+        <label className="analytics-date"><span>{t("From")}</span>
           <input type="date" value={filters.from} max={filters.to} onChange={(event) => { if (event.target.value) { setPreset(null); change({ from: event.target.value }); } }} /></label>
-        <label className="analytics-date"><span>To</span>
+        <label className="analytics-date"><span>{t("To")}</span>
           <input type="date" value={filters.to} min={filters.from} max={today} onChange={(event) => { if (event.target.value) { setPreset(null); change({ to: event.target.value }); } }} /></label>
-        <Select aria-label="Filter by item" value={filters.item} onChange={(event) => change({ item: event.target.value })}>
-          <option value="">All items</option>{report.options.items.map((item) => <option key={item}>{item}</option>)}
+        <Select aria-label={t("Filter by item")} value={filters.item} onChange={(event) => change({ item: event.target.value })}>
+          <option value="">{t("All items")}</option>{report.options.items.map((item) => <option key={item} value={item}>{t(item)}</option>)}
         </Select>
-        <Select aria-label="Filter by shelter" value={filters.shelter} onChange={(event) => change({ shelter: event.target.value })}>
-          <option value="">All shelters</option>{report.options.shelters.map((name) => <option key={name}>{name}</option>)}
+        <Select aria-label={t("Filter by shelter")} value={filters.shelter} onChange={(event) => change({ shelter: event.target.value })}>
+          <option value="">{t("All shelters")}</option>{report.options.shelters.map((name) => <option key={name} value={name}>{name}</option>)}
         </Select>
-        <Select aria-label="Filter by locality" value={filters.locality} onChange={(event) => change({ locality: event.target.value })}>
-          <option value="">All localities</option>{report.options.localities.map((name) => <option key={name}>{name}</option>)}
+        <Select aria-label={t("Filter by locality")} value={filters.locality} onChange={(event) => change({ locality: event.target.value })}>
+          <option value="">{t("All localities")}</option>{report.options.localities.map((name) => <option key={name}>{name}</option>)}
         </Select>
         {(filters.item || filters.shelter || filters.locality || preset !== 14) && <Button icon={RotateCcw} onClick={() => {
           setPreset(14);
           change({ from: addDays(today, -13), to: today, item: '', shelter: '', locality: '' });
-        }}>Reset</Button>}
+        }}>{t("Reset")}</Button>}
       </section>
       <p className="analytics-window" role="status"><CalendarRange size={15} aria-hidden="true" />
-        Observed window: {longDay.format(asDate(report.range.from))} to {longDay.format(asDate(report.range.to))} (IST, {report.range.days} {report.range.days === 1 ? 'day' : 'days'})
-        {loading && ' · updating…'}</p>
-      {error && <div className="analytics-error"><ErrorMessage message={stale ? `${error.message} Showing the report generated ${new Date(report.generatedAt).toLocaleString('en-IN')}.` : error.message} />
-        <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button></div>}
+        {tn(report.range.days, 'Observed window: {from} to {to} (IST, {count} day)', 'Observed window: {from} to {to} (IST, {count} days)', { from: longDay.format(asDate(report.range.from)), to: longDay.format(asDate(report.range.to)) })}
+        {loading && ' · ' + t('updating…')}</p>
+      {error && <div className="analytics-error"><ErrorMessage message={stale ? `${tm(error.message)} ${t('Showing the report generated {time}.', { time: dateTime(report.generatedAt) })}` : tm(error.message)} />
+        <Button onClick={() => setAttempt((n) => n + 1)}>{t("Retry")}</Button></div>}
 
-      <section className="stats analytics-stats" aria-label="Observed results">
+      <section className="stats analytics-stats" aria-label={t("Observed results")}>
         {['delivered', 'donated', 'fulfilment', 'onTime', 'pickupTime', 'deliveryTime', 'expiries', 'utilisation'].map((key) => <Metric key={key} metric={metric[key]} />)}
       </section>
 
-      <ChartPanel title="Daily donations and deliveries" id="daily" icon={ChartColumn}
+      <ChartPanel title={t("Daily donations and deliveries")} id="daily" icon={ChartColumn}
         summary={dailySummary(report)}
-        table={<DataTable caption="Items per day" columns={['Date', 'Donated', 'Delivered', 'Requested', 'Claims', 'Expired or missed']}
+        table={<DataTable caption={t("Items per day")} columns={[msg('Date'), msg('Donated'), msg('Delivered'), msg('Requested'), msg('Claims'), msg('Expired or missed')]}
           rows={report.daily.map((day) => [formatDay(day.day), day.donated, day.delivered, day.requested, day.claims, day.expiries])}
-          total={['Total', report.totals.donated, report.totals.delivered, report.totals.requested, report.totals.claims, report.totals.expired + report.totals.missed]} />}>
+          total={[t('Total'), report.totals.donated, report.totals.delivered, report.totals.requested, report.totals.claims, report.totals.expired + report.totals.missed]} />}>
         <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={report.daily} margin={{ top: 8, right: 8, bottom: 0, left: -12 }} barGap={2} barCategoryGap="22%">
+          <BarChart accessibilityLayer={false} data={report.daily} margin={{ top: 8, right: 8, bottom: 0, left: -12 }} barGap={2} barCategoryGap="22%">
             <CartesianGrid vertical={false} stroke="#efecf3" />
             <XAxis dataKey="day" tickFormatter={formatDay} tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={{ stroke: '#d9d3e1' }} minTickGap={12} />
             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={false} width={44} />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: '#f3eff9' }} />
-            <Legend content={<ChartLegend items={[['Items donated', SERIES.first], ['Items delivered', SERIES.second]]} />} />
-            <Bar isAnimationActive={animate} dataKey="donated" name="Items donated" fill={SERIES.first} radius={[4, 4, 0, 0]} maxBarSize={22} />
-            <Bar isAnimationActive={animate} dataKey="delivered" name="Items delivered" fill={SERIES.second} radius={[4, 4, 0, 0]} maxBarSize={22} />
+            <Legend content={<ChartLegend items={[[t('Items donated'), SERIES.first], [t('Items delivered'), SERIES.second]]} />} />
+            <Bar isAnimationActive={animate} dataKey="donated" name={t("Items donated")} fill={SERIES.first} radius={[4, 4, 0, 0]} maxBarSize={22} />
+            <Bar isAnimationActive={animate} dataKey="delivered" name={t("Items delivered")} fill={SERIES.second} radius={[4, 4, 0, 0]} maxBarSize={22} />
           </BarChart>
         </ResponsiveContainer>
       </ChartPanel>
 
       <div className="analytics-grid">
-        <ChartPanel title="Urgent and normal requests" id="priorities" icon={TriangleAlert}
-          note="Requests created in the window; delivered so far."
+        <ChartPanel title={t("Urgent and normal requests")} id="priorities" icon={TriangleAlert}
+          note={t("Requests created in the window; delivered so far.")}
           summary={prioritySummary(report)}
-          table={<DataTable caption="Requests by priority" columns={['Priority', 'Requests', 'Requested', 'Delivered', 'Fulfilled', 'On time', 'Hours to first delivery']}
-            rows={report.priorities.map((row) => [row.priority, row.requests, row.requested, row.delivered, show(row.fulfilment, '%'), show(row.onTime, '%'), show(row.firstDeliveryHours)])} />}>
+          table={<DataTable caption={t("Requests by priority")} columns={[msg('Priority'), msg('Requests'), msg('Requested'), msg('Delivered'), msg('Fulfilled'), msg('On time'), msg('Hours to first delivery')]}
+            rows={report.priorities.map((row) => [t(row.priority), row.requests, row.requested, row.delivered, show(row.fulfilment, '%'), show(row.onTime, '%'), show(row.firstDeliveryHours)])} />}>
           {report.priorities.some((row) => row.requests) ? <ResponsiveContainer width="100%" height={230}>
-            <BarChart data={report.priorities} margin={{ top: 18, right: 8, bottom: 0, left: -12 }} barGap={2}>
+            <BarChart accessibilityLayer={false} data={report.priorities} margin={{ top: 18, right: 8, bottom: 0, left: -12 }} barGap={2}>
               <CartesianGrid vertical={false} stroke="#efecf3" />
-              <XAxis dataKey="priority" tick={{ fontSize: 12, fill: '#4d3b60' }} tickLine={false} axisLine={{ stroke: '#d9d3e1' }} />
+              <XAxis dataKey="priority" tickFormatter={(value) => t(value)} tick={{ fontSize: 12, fill: '#4d3b60' }} tickLine={false} axisLine={{ stroke: '#d9d3e1' }} />
               <YAxis domain={[0, 100]} unit="%" tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={false} width={48} />
               <Tooltip content={<ChartTooltip unit="%" />} cursor={{ fill: '#f3eff9' }} />
-              <Legend content={<ChartLegend items={[['Fulfilled', SERIES.first], ['On time', SERIES.second]]} />} />
-              <Bar isAnimationActive={animate} dataKey="fulfilment" name="Fulfilled" fill={SERIES.first} radius={[4, 4, 0, 0]} maxBarSize={34}>
-                <LabelList dataKey="fulfilment" position="top" formatter={(value) => `${value}%`} style={{ fontSize: 11, fill: '#201b2b' }} />
+              <Legend content={<ChartLegend items={[[t('Fulfilled'), SERIES.first], [t('On time'), SERIES.second]]} />} />
+              <Bar isAnimationActive={animate} dataKey="fulfilment" name={t("Fulfilled")} fill={SERIES.first} radius={[4, 4, 0, 0]} maxBarSize={34}>
+                <LabelList dataKey="fulfilment" position="top" formatter={(value) => `${formatNumber(value)}%`} style={{ fontSize: 11, fill: '#201b2b' }} />
               </Bar>
-              <Bar isAnimationActive={animate} dataKey="onTime" name="On time" fill={SERIES.second} radius={[4, 4, 0, 0]} maxBarSize={34}>
-                <LabelList dataKey="onTime" position="top" formatter={(value) => `${value}%`} style={{ fontSize: 11, fill: '#201b2b' }} />
+              <Bar isAnimationActive={animate} dataKey="onTime" name={t("On time")} fill={SERIES.second} radius={[4, 4, 0, 0]} maxBarSize={34}>
+                <LabelList dataKey="onTime" position="top" formatter={(value) => `${formatNumber(value)}%`} style={{ fontSize: 11, fill: '#201b2b' }} />
               </Bar>
             </BarChart>
-          </ResponsiveContainer> : <Empty title="No requests in this window" description="Widen the date range or clear a filter." />}
+          </ResponsiveContainer> : <Empty title={t("No requests in this window")} description={t("Widen the date range or clear a filter.")} />}
         </ChartPanel>
 
         <section className="panel analytics-panel" aria-labelledby="shortage-title">
-          <div className="section-head"><div><h2 id="shortage-title"><CloudSnow size={18} aria-hidden="true" />Shortages now</h2>
-            <p>Uncovered need against inspected stock in the same locality, as of {new Date(report.generatedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.</p></div></div>
-          <DataTable caption="Shortages by locality and item" columns={['Locality', 'Item', 'Need', 'In locality', 'Short']}
-            rows={report.shortages.slice(0, 8).map((row) => [row.locality, row.item, row.need, row.available, row.shortage ? <strong key="s" className="short">{row.shortage}</strong> : '0'])}
-            empty="Every open request is covered." />
+          <div className="section-head"><div><h2 id="shortage-title"><CloudSnow size={18} aria-hidden="true" />{t("Shortages now")}</h2>
+            <p>{t('Uncovered need against inspected stock in the same locality, as of {time}.', { time: dateTime(report.generatedAt, { hour: '2-digit', minute: '2-digit' }) })}</p></div></div>
+          <DataTable caption={t("Shortages by locality and item")} columns={[msg('Locality'), msg('Item'), msg('Need'), msg('In locality'), msg('Short')]}
+            rows={report.shortages.slice(0, 8).map((row) => [row.locality, t(row.item), row.need, row.available, row.shortage ? <strong key="s" className="short">{row.shortage}</strong> : '0'])}
+            empty={t("Every open request is covered.")} />
         </section>
       </div>
 
       <div className="analytics-grid">
         <section className="panel analytics-panel" aria-labelledby="shelter-title">
-          <div className="section-head"><div><h2 id="shelter-title">Shelter fulfilment</h2><p>Requests created in the window, lowest fulfilment first.</p></div></div>
-          <DataTable caption="Fulfilment by shelter" columns={['Shelter', 'Requested', 'Delivered', 'Fulfilled']}
+          <div className="section-head"><div><h2 id="shelter-title">{t("Shelter fulfilment")}</h2><p>{t("Requests created in the window, lowest fulfilment first.")}</p></div></div>
+          <DataTable caption={t("Fulfilment by shelter")} columns={[msg('Shelter'), msg('Requested'), msg('Delivered'), msg('Fulfilled')]}
             rows={report.shelters.map((row) => [<span key="n">{row.name}<small>{row.area}</small></span>, row.requested, row.delivered, <Meter key="m" value={row.fulfilment} />])}
-            empty="No shelter requests were created in this window." />
+            empty={t("No shelter requests were created in this window.")} />
         </section>
         <section className="panel analytics-panel" aria-labelledby="volunteer-title">
-          <div className="section-head"><div><h2 id="volunteer-title"><Users size={18} aria-hidden="true" />Volunteers</h2>
-            <p>Trips claimed in the window. Load factor = items claimed ÷ carrying capacity offered.</p></div></div>
-          <DataTable caption="Volunteer utilisation" columns={['Volunteer', 'Trips', 'Done', 'Items', 'Load factor', 'On time']}
+          <div className="section-head"><div><h2 id="volunteer-title"><Users size={18} aria-hidden="true" />{t("Volunteers")}</h2>
+            <p>{t("Trips claimed in the window. Load factor = items claimed ÷ carrying capacity offered.")}</p></div></div>
+          <DataTable caption={t("Volunteer utilisation")} columns={[msg('Volunteer'), msg('Trips'), msg('Done'), msg('Items'), msg('Load factor'), msg('On time')]}
             rows={report.volunteers.rows.map((row) => [row.name, row.trips, row.completed, row.items, <Meter key="m" value={row.loadFactor} />, show(row.onTime, '%')])}
-            empty="No trips were claimed in this window." />
-          {report.volunteers.idle.length > 0 && <p className="analytics-note">Available but without a trip: {report.volunteers.idle.join(', ')}.</p>}
+            empty={t("No trips were claimed in this window.")} />
+          {report.volunteers.idle.length > 0 && <p className="analytics-note">{t("Available but without a trip: {join}.",{join:report.volunteers.idle.join(', ')})}</p>}
         </section>
       </div>
 
       <Estimates report={report} filters={filters} change={change} loadWeather={loadWeather} weatherState={weatherState} />
 
       <section className="panel analytics-panel analytics-notes" aria-labelledby="notes-title">
-        <div className="section-head"><div><h2 id="notes-title"><Info size={18} aria-hidden="true" />About these figures</h2></div></div>
-        <ul>{report.notes.map((note) => <li key={note}>{note}</li>)}
-          <li>Times are India Standard Time. Each figure’s calculation is under “How is this calculated?”.</li></ul>
+        <div className="section-head"><div><h2 id="notes-title"><Info size={18} aria-hidden="true" />{t("About these figures")}</h2></div></div>
+        <ul>{report.notes.map((note) => <li key={note}>{tm(note)}</li>)}
+          <li>{t("Times are India Standard Time. Each figure’s calculation is under “How is this calculated?”.")}</li></ul>
       </section>
     </div>
   );
@@ -248,17 +249,17 @@ export default function Analytics({ workspace, id, create, busy }) {
 function Metric({ metric }) {
   return (
     <article className="stat-card analytics-metric">
-      <div className="stat-top"><span>{metric.label}</span></div>
+      <div className="stat-top"><span>{t(metric.label)}</span></div>
       <strong>{show(metric.value, metric.unit)}</strong>
-      <p>{CAPTIONS[metric.id] ?? metric.unit}</p>
-      <details><summary>How is this calculated?</summary><p>{metric.calculation}</p><p>Window: {metric.window}.</p></details>
+      <p>{CAPTIONS[metric.id] ? t(CAPTIONS[metric.id]) : t(metric.unit)}</p>
+      <details><summary>{t("How is this calculated?")}</summary><p>{tm(metric.calculation)}</p><p>{t('Window: {window}.', { window: tm(metric.window) })}</p></details>
     </article>
   );
 }
 
-const CAPTIONS = { delivered: 'accepted by shelters', donated: 'logged or pledged', fulfilment: 'of items requested in the window',
-  onTime: 'of items with a deadline', pickupTime: 'median, claim to collection', deliveryTime: 'median, collection to receipt',
-  expiries: 'expired or missed pickups', utilisation: 'of carrying capacity used' };
+const CAPTIONS = { delivered: msg('accepted by shelters'), donated: msg('logged or pledged'), fulfilment: msg('of items requested in the window'),
+  onTime: msg('of items with a deadline'), pickupTime: msg('median, claim to collection'), deliveryTime: msg('median, collection to receipt'),
+  expiries: msg('expired or missed pickups'), utilisation: msg('of carrying capacity used') };
 
 // Legend in series order (Recharts sorts by name). Swatches mirror the bars.
 function ChartLegend({ items }) {
@@ -266,8 +267,8 @@ function ChartLegend({ items }) {
 }
 
 function Meter({ value }) {
-  if (value === null || value === undefined) return <span className="muted">n/a</span>;
-  return <span className="meter"><span className="meter-track" aria-hidden="true"><i style={{ width: `${Math.min(100, value)}%` }} /></span>{value}%</span>;
+  if (value === null || value === undefined) return <span className="muted">{t('n/a')}</span>;
+  return <span className="meter"><span className="meter-track" aria-hidden="true"><i style={{ width: `${Math.min(100, value)}%` }} /></span>{formatNumber(value)}%</span>;
 }
 
 function ChartTooltip({ active, payload, label, unit = '' }) {
@@ -287,7 +288,7 @@ function ChartPanel({ title, id, icon: Icon, note, summary, table, children }) {
     <section className="panel analytics-panel" aria-labelledby={id + '-title'}>
       <div className="section-head">
         <div><h2 id={id + '-title'}>{Icon && <Icon size={18} aria-hidden="true" />}{title}</h2>{note && <p>{note}</p>}</div>
-        <Button aria-expanded={tableView} aria-controls={id + '-view'} onClick={() => setTableView(!tableView)}>{tableView ? 'Show chart' : 'Show table'}</Button>
+        <Button aria-expanded={tableView} aria-controls={id + '-view'} onClick={() => setTableView(!tableView)}>{tableView ? t('Show chart') : t('Show table')}</Button>
       </div>
       <figure className="chart-figure" id={id + '-view'}>
         {tableView ? table : <div className="chart-frame" aria-hidden="true">{children}</div>}
@@ -297,14 +298,14 @@ function ChartPanel({ title, id, icon: Icon, note, summary, table, children }) {
   );
 }
 
-function DataTable({ caption, columns, rows, total, empty = 'No records in this selection.' }) {
+function DataTable({ caption, columns, rows, total, empty = t('No records in this selection.') }) {
   const scroller = useRef(null);
   if (!rows.length) return <p className="analytics-empty">{empty}</p>;
   return (
     <div className="analytics-table" ref={scroller} tabIndex={0} role="region" aria-label={caption}>
       <table>
         <caption className="sr-only">{caption}</caption>
-        <thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+        <thead><tr>{columns.map((column) => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={index}>{row.map((value, cell) => cell === 0 ? <th key={cell} scope="row">{value}</th> : <td key={cell}>{value}</td>)}</tr>)}</tbody>
         {total && <tfoot><tr>{total.map((value, cell) => cell === 0 ? <th key={cell} scope="row">{value}</th> : <td key={cell}>{value}</td>)}</tr></tfoot>}
       </table>
@@ -318,44 +319,44 @@ function Estimates({ report, filters, change, loadWeather, weatherState }) {
   return (
     <section className="analytics-estimates" aria-labelledby="estimates-title">
       <div className="estimates-head">
-        <h2 id="estimates-title">Estimates</h2>
-        <Pill tone="peach" dot>Projection, not an observed result</Pill>
+        <h2 id="estimates-title">{t("Estimates")}</h2>
+        <Pill tone="peach" dot>{t("Projection, not an observed result")}</Pill>
       </div>
       <div className="analytics-grid">
         <section className="panel analytics-panel" aria-labelledby="runout-title">
-          <div className="section-head"><div><h2 id="runout-title">When stock may run out</h2>
-            <p>Available stock ÷ items delivered per day in the observed window.</p></div></div>
+          <div className="section-head"><div><h2 id="runout-title">{t("When stock may run out")}</h2>
+            <p>{t("Available stock ÷ items delivered per day in the observed window.")}</p></div></div>
           <ul className="runout-list">
             {report.runout.map((row) => (
               <li key={row.item}>
-                <div><strong>{row.item}</strong><span>{number.format(row.available)} available · {number.format(row.uncovered)} still needed · {row.perDay} a day</span></div>
-                {row.status === 'estimate' ? <Pill tone={row.daysLeft < 7 ? 'red' : row.daysLeft < 21 ? 'peach' : 'mint'} dot>About {row.daysLeft} days · {formatDay(row.date)}</Pill>
-                  : row.status === 'short' ? <Pill tone="red" dot>Already short</Pill> : <Pill tone="neutral">Not enough data</Pill>}
-                {row.note && <p>{row.note}</p>}
+                <div><strong>{t(row.item)}</strong><span>{t('{available} available · {needed} still needed · {perDay} a day', { available: row.available, needed: row.uncovered, perDay: row.perDay })}</span></div>
+                {row.status === 'estimate' ? <Pill tone={row.daysLeft < 7 ? 'red' : row.daysLeft < 21 ? 'peach' : 'mint'} dot>{t('About {daysLeft} days · {date}', { daysLeft: row.daysLeft, date: formatDay(row.date) })}</Pill>
+                  : row.status === 'short' ? <Pill tone="red" dot>{t("Already short")}</Pill> : <Pill tone="neutral">{t("Not enough data")}</Pill>}
+                {row.note && <p>{tm(row.note)}</p>}
               </li>
             ))}
-            {!report.runout.length && <li><p>No stock or requests match these filters.</p></li>}
+            {!report.runout.length && <li><p>{t("No stock or requests match these filters.")}</p></li>}
           </ul>
         </section>
 
         <section className="panel analytics-panel" aria-labelledby="forecast-title">
-          <div className="section-head"><div><h2 id="forecast-title">Seven-day demand forecast</h2><p>{forecast.method}</p></div></div>
+          <div className="section-head"><div><h2 id="forecast-title">{t("Seven-day demand forecast")}</h2><p>{tm(forecast.method)}</p></div></div>
           <div className="scenario-row">
-            <div className="segmented" role="group" aria-label="Weather scenario">
+            <div className="segmented" role="group" aria-label={t("Weather scenario")}>
               {Object.entries(SCENARIOS).map(([key, entry]) => <button key={key} type="button" aria-pressed={filters.scenario === key}
-                className={filters.scenario === key ? 'segment-on' : undefined} title={`×${entry.multiplier} · ${entry.rule}`}
-                onClick={() => change({ scenario: key })}>{entry.label}</button>)}
+                className={filters.scenario === key ? 'segment-on' : undefined} title={`×${formatNumber(entry.multiplier)} · ${t(entry.rule)}`}
+                onClick={() => change({ scenario: key })}>{t(entry.label)}</button>)}
               <button type="button" aria-pressed={filters.scenario === 'weather'} className={filters.scenario === 'weather' ? 'segment-on' : undefined}
-                disabled={weatherState?.loading} onClick={loadWeather}>{weatherState?.loading ? 'Loading weather…' : 'Use forecast weather'}</button>
+                disabled={weatherState?.loading} onClick={loadWeather}>{weatherState?.loading ? t('Loading weather…') : t('Use forecast weather')}</button>
             </div>
-            {weatherState?.error && <ErrorMessage message={weatherState.error} />}
-            {filters.scenario === 'weather' && weatherState?.at && <p className="analytics-note">Night minimums for {weatherState.place} from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>, fetched {new Date(weatherState.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.</p>}
+            {weatherState?.error && <ErrorMessage message={tm(weatherState.error)} />}
+            {filters.scenario === 'weather' && weatherState?.at && <p className="analytics-note">{t('Night minimums for {place}, from Open-Meteo, fetched {time}.', { place: t(weatherState.place), time: dateTime(weatherState.at, { hour: '2-digit', minute: '2-digit' }) })} <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></p>}
           </div>
-          {forecast.status !== 'estimate' ? <div className="forecast-empty" role="status"><strong>Not enough history for a forecast.</strong><p>{forecast.reason}</p></div> : <>
+          {forecast.status !== 'estimate' ? <div className="forecast-empty" role="status"><strong>{t("Not enough history for a forecast.")}</strong><p>{tm(forecast.reason)}</p></div> : <>
             <figure className="chart-figure">
               <div className="chart-frame" aria-hidden="true">
                 <ResponsiveContainer width="100%" height={220}>
-                  <BarChart data={chartData} margin={{ top: 18, right: 8, bottom: 0, left: -12 }}>
+                  <BarChart accessibilityLayer={false} data={chartData} margin={{ top: 18, right: 8, bottom: 0, left: -12 }}>
                     <defs>
                       <pattern id="estimate-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                         <rect width="6" height="6" fill={SERIES.estimate} /><line x1="0" y1="0" x2="0" y2="6" stroke={SERIES.estimateInk} strokeWidth="1.4" />
@@ -365,17 +366,16 @@ function Estimates({ report, filters, change, loadWeather, weatherState }) {
                     <XAxis dataKey="day" tickFormatter={formatDay} tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={{ stroke: '#d9d3e1' }} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6a6377' }} tickLine={false} axisLine={false} width={44} />
                     <Tooltip content={<ForecastTooltip />} cursor={{ fill: '#f3eff9' }} />
-                    <Bar isAnimationActive={animate} dataKey="expected" name="Expected items (estimate)" fill="url(#estimate-hatch)" stroke={SERIES.estimateInk} strokeDasharray="4 3" radius={[4, 4, 0, 0]} maxBarSize={36}>
+                    <Bar isAnimationActive={animate} dataKey="expected" name={t("Expected items (estimate)")} fill="url(#estimate-hatch)" stroke={SERIES.estimateInk} strokeDasharray="4 3" radius={[4, 4, 0, 0]} maxBarSize={36}>
                       <ErrorBar dataKey="range" width={6} stroke="#201b2b" strokeWidth={1.4} />
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <figcaption>Estimate: about {number.format(forecast.total.expected)} items requested over the next seven days (range {number.format(forecast.total.low)}–{number.format(forecast.total.high)}),
-                from a baseline of {forecast.baseline} a day over {forecast.historyDays} days of history. Hatched bars are estimates; lines show the low–high range.</figcaption>
+              <figcaption>{t('Estimate: about {expected} items requested over the next seven days (range {low}–{high}), from a baseline of {baseline} a day over {historyDays} days of history. Hatched bars are estimates; lines show the low–high range.', { expected: forecast.total.expected, low: forecast.total.low, high: forecast.total.high, baseline: forecast.baseline, historyDays: forecast.historyDays })}</figcaption>
             </figure>
-            <DataTable caption="Seven-day forecast" columns={['Date', 'Scenario', 'Night min', 'Expected', 'Range']}
-              rows={forecast.days.map((day) => [formatDay(day.day), SCENARIOS[day.scenario].label + (day.assumed ? ' (assumed)' : ''), day.minimum === undefined ? '—' : `${day.minimum} °C`, day.expected, `${day.low}–${day.high}`])} />
+            <DataTable caption={t("Seven-day forecast")} columns={[msg('Date'), msg('Scenario'), msg('Night min'), msg('Expected'), msg('Range')]}
+              rows={forecast.days.map((day) => [formatDay(day.day), t(SCENARIOS[day.scenario].label) + (day.assumed ? ' ' + t('(assumed)') : ''), day.minimum === undefined ? '—' : `${formatNumber(day.minimum)} °C`, formatNumber(day.expected), `${formatNumber(day.low)}–${formatNumber(day.high)}`])} />
           </>}
         </section>
       </div>
@@ -388,22 +388,22 @@ function ForecastTooltip({ active, payload }) {
   const day = payload[0].payload;
   return (
     <div className="chart-tooltip">
-      <p>{longDay.format(asDate(day.day))} · estimate</p>
-      <p><strong>{day.expected}</strong> items expected ({day.low}–{day.high})</p>
-      <p>{SCENARIOS[day.scenario].label} ×{day.multiplier}{day.minimum !== undefined && ` · ${day.minimum} °C`}</p>
+      <p>{t('{date} · estimate', { date: longDay.format(asDate(day.day)) })}</p>
+      <p><strong>{formatNumber(day.expected)}</strong> {t('items expected ({low}–{high})', { low: day.low, high: day.high })}</p>
+      <p>{t(SCENARIOS[day.scenario].label)} ×{formatNumber(day.multiplier)}{day.minimum !== undefined && ` · ${formatNumber(day.minimum)} °C`}</p>
     </div>
   );
 }
 
 function dailySummary(report) {
   const busiest = [...report.daily].sort((a, b) => b.delivered - a.delivered)[0];
-  if (!report.totals.donated && !report.totals.delivered) return `No donations or deliveries were recorded from ${report.range.from} to ${report.range.to}.`;
-  return `Over ${report.range.days} ${report.range.days === 1 ? 'day' : 'days'}, ${number.format(report.totals.donated)} items were donated and ${number.format(report.totals.delivered)} delivered.`
-    + (busiest?.delivered ? ` The busiest delivery day was ${longDay.format(asDate(busiest.day))} with ${number.format(busiest.delivered)} items.` : '');
+  if (!report.totals.donated && !report.totals.delivered) return t('No donations or deliveries were recorded from {from} to {to}.', { from: report.range.from, to: report.range.to });
+  return tn(report.range.days, 'Over {count} day, {donated} items were donated and {delivered} delivered.', 'Over {count} days, {donated} items were donated and {delivered} delivered.', { donated: report.totals.donated, delivered: report.totals.delivered })
+    + (busiest?.delivered ? ' ' + t('The busiest delivery day was {day} with {count} items.', { day: longDay.format(asDate(busiest.day)), count: busiest.delivered }) : '');
 }
 
 function prioritySummary(report) {
-  const parts = report.priorities.filter((row) => row.requests).map((row) => `${row.priority}: ${show(row.fulfilment, '%')} fulfilled, ${show(row.onTime, '%')} on time`
-    + (row.firstDeliveryHours !== null ? `, first delivery after a median ${row.firstDeliveryHours} hours` : ''));
-  return parts.length ? parts.join('. ') + '.' : 'No requests were created in this window.';
+  const parts = report.priorities.filter((row) => row.requests).map((row) => t('{priority}: {fulfilled} fulfilled, {onTime} on time', { priority: t(row.priority), fulfilled: show(row.fulfilment, '%'), onTime: show(row.onTime, '%') })
+    + (row.firstDeliveryHours !== null ? ', ' + t('first delivery after a median {hours} hours', { hours: row.firstDeliveryHours }) : ''));
+  return parts.length ? parts.join('. ') + '.' : t('No requests were created in this window.');
 }

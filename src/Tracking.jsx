@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import L from 'leaflet';
 import {Button} from './ui.jsx';
+import {formatNumber,getLanguage,msg,t,tm} from './i18n.mjs';
 import {ageLabel,destination,proposedStops,roadSeconds} from './routing.mjs';
 
 const POLL_MS = 15000;
@@ -17,7 +18,7 @@ async function call(id,method,body) {
     ...(body&&{body:JSON.stringify(body)}),
   });
   const data = await response.json().catch(()=>({}));
-  if (!response.ok) throw Object.assign(Error(data.error || 'Location service unavailable.'),{status:response.status});
+  if (!response.ok) throw Object.assign(Error(data.error || msg('Location service unavailable.')),{status:response.status});
   return data;
 }
 
@@ -37,7 +38,7 @@ export function ShareLocation({id,trips}) {
   useEffect(()=>{
     if (!active && phase!=='off') {
       halt(); pending.current = null; setPhase('off'); agree(false);
-      setMessage('Trip finished. Location sharing stopped.');
+      setMessage(msg('Trip finished. Location sharing stopped.'));
     }
   },[active,phase]);
 
@@ -59,7 +60,7 @@ export function ShareLocation({id,trips}) {
       if (pending.current === next && alive.current) {
         const retry = !e.status || e.status >= 500;
         if (!retry) pending.current = null;
-        setMessage(retry?'Location update pending. It will retry when connected.':e.message);
+        setMessage(retry?msg('Location update pending. It will retry when connected.'):e.message);
       }
     } finally {
       sending.current = false;
@@ -76,7 +77,7 @@ export function ShareLocation({id,trips}) {
     if (watch.current!==source || Date.now()-last.current<SEND_MS) return;
     last.current = Date.now();
     const {latitude,longitude,accuracy} = position.coords;
-    post({state:'sharing',consent:true,lat:latitude,lon:longitude,accuracy},'Sharing your location with coordinators.',position.timestamp);
+    post({state:'sharing',consent:true,lat:latitude,lon:longitude,accuracy},msg('Sharing your location with coordinators.'),position.timestamp);
   }
   function refresh() {
     const source = watch.current;
@@ -103,19 +104,19 @@ export function ShareLocation({id,trips}) {
     };
   },[id]);
   function start() {
-    if (!('geolocation' in navigator)) {setMessage('This browser cannot share a location.');return;}
+    if (!('geolocation' in navigator)) {setMessage(msg('This browser cannot share a location.'));return;}
     halt();
     last.current = 0;
-    setMessage('Waiting for your location…');
+    setMessage(msg('Waiting for your location…'));
     const source = navigator.geolocation.watchPosition(position=>capture(position,source),error=>{
       if (watch.current!==source) return;
       if (error.code===1) {
         halt();setPhase('off');agree(false);
-        const message = 'Location permission was denied. Sharing stopped.';
+        const message = msg('Location permission was denied. Sharing stopped.');
         setMessage(message);
         if (last.current) post({state:'stopped'},message);
       } else {
-        setMessage('Your location is unavailable right now. Waiting for a new fix.');
+        setMessage(msg('Your location is unavailable right now. Waiting for a new fix.'));
       }
     },GEO_OPTIONS);
     watch.current = source;
@@ -123,23 +124,23 @@ export function ShareLocation({id,trips}) {
   }
   function pause() {
     halt();last.current=0;setPhase('paused');
-    post({state:'paused'},'Paused. Coordinators see no position.');
+    post({state:'paused'},msg('Paused. Coordinators see no position.'));
   }
   function stop() {
     halt();last.current=0;setPhase('off');agree(false);
-    post({state:'stopped'},'Stopped. Your last position was deleted.');
+    post({state:'stopped'},msg('Stopped. Your last position was deleted.'));
   }
   if (!active) return null;
   return <div className="field-record share-location">
-    <b>Share my live location</b>
-    <p>Optional. Coordinators see your latest position only while a trip is active, to estimate arrival and plan reroutes. No history is kept, and it is deleted when you stop or finish the trip.</p>
+    <b>{t("Share my live location")}</b>
+    <p>{t("Optional. Coordinators see your latest position only while a trip is active, to estimate arrival and plan reroutes. No history is kept, and it is deleted when you stop or finish the trip.")}</p>
     {phase==='off' && <>
-      <label className="confirm"><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/> I agree to share my location with this drive’s coordinators during my active trip.</label>
-      <Button disabled={!agreed} onClick={start}>Start sharing</Button>
+      <label className="confirm"><input type="checkbox" checked={agreed} onChange={e=>agree(e.target.checked)}/> {t("I agree to share my location with this drive’s coordinators during my active trip.")}</label>
+      <Button disabled={!agreed} onClick={start}>{t("Start sharing")}</Button>
     </>}
-    {phase==='sharing' && <><span role="status">● Sharing</span> <Button onClick={pause}>Pause</Button> <Button onClick={stop}>Stop sharing</Button></>}
-    {phase==='paused' && <><span role="status">Ⅱ Paused</span> <Button onClick={start}>Resume</Button> <Button onClick={stop}>Stop sharing</Button></>}
-    <p role="status" aria-live="polite">{message}</p>
+    {phase==='sharing' && <><span role="status">{t("● Sharing")}</span> <Button onClick={pause}>{t("Pause")}</Button> <Button onClick={stop}>{t("Stop sharing")}</Button></>}
+    {phase==='paused' && <><span role="status">{t("Ⅱ Paused")}</span> <Button onClick={start}>{t("Resume")}</Button> <Button onClick={stop}>{t("Stop sharing")}</Button></>}
+    <p role="status" aria-live="polite">{tm(message)}</p>
   </div>;
 }
 
@@ -164,18 +165,18 @@ function Estimate({row,w,pickup,checkedAt}) {
     return ()=>{live=false};
   },[key,row.stale]);
   if (row.state!=='sharing') return null;
-  if (row.stale) return <small>Position is out of date. Estimates are paused until the volunteer’s phone reports again.</small>;
+  if (row.stale) return <small>{t("Position is out of date. Estimates are paused until the volunteer’s phone reports again.")}</small>;
   const current = estimate?.key === key ? estimate : null;
   const deadline = pickup.status === 'claimed' ? pickup.pickupBy : pickup.status === 'in_transit' ? target?.neededBy : null;
   const late = current?.current && deadline && Date.parse(checkedAt) + current.current.seconds * 1000 > Date.parse(deadline);
-  const show = (label,e) => e && <div>{label}: about {Math.max(1,Math.round(e.seconds/60))} min{e.source==='straight'?' (straight-line estimate, road service unavailable)':' by road'}</div>;
+  const show = (label,e) => e && <div>{t(e.source==='straight'?'{label}: about {minutes} min (straight-line estimate, road service unavailable)':'{label}: about {minutes} min by road',{label,minutes:Math.max(1,Math.round(e.seconds/60))})}</div>;
   return <>
-    {!target?.mapPoint && <small>Add a map location to {target?.name||'the destination'} to estimate arrival.</small>}
-    {show('To '+(target?.name||'destination'),current?.current)}
-    {late && <span className="stale-flag">Estimated to miss the {pickup.status === 'claimed' ? 'pickup cutoff' : 'shelter deadline'}</span>}
+    {!target?.mapPoint && <small>{target?.name ? t('Add a map location to {name} to estimate arrival.',{name:target.name}) : t('Add a map location to the destination to estimate arrival.')}</small>}
+    {show(target?.name ? t('To {name}',{name:target.name}) : t('To destination'),current?.current)}
+    {late && <span className="stale-flag">{pickup.status === 'claimed' ? t('Estimated to miss the pickup cutoff') : t('Estimated to miss the shelter deadline')}</span>}
     {proposal && (revisedStops.length > 0 && revisedStops.every(s=>s?.mapPoint)
-      ? show('Revised route',current?.revised)
-      : <small>Add map locations to every revised stop to compare routes.</small>)}
+      ? show(t('Revised route'),current?.revised)
+      : <small>{t("Add map locations to every revised stop to compare routes.")}</small>)}
   </>;
 }
 
@@ -186,7 +187,9 @@ function TripMap({markers}) {
     if (layer.current?.getLayers().length) map.current.fitBounds(layer.current.getBounds(), {padding:[30,30],maxZoom:14,animate:false});
   }
   useEffect(() => {
-    const instance = map.current = L.map(host.current,{scrollWheelZoom:false,maxZoom:17}).setView([0,0],2);
+    const instance = map.current = L.map(host.current,{scrollWheelZoom:false,maxZoom:17,zoomControl:false,attributionControl:false}).setView([0,0],2);
+    L.control.zoom({zoomInTitle:t('Zoom in'),zoomOutTitle:t('Zoom out')}).addTo(instance);
+    L.control.attribution({prefix:'<a href="https://leafletjs.com">Leaflet</a>'}).addTo(instance);
     layer.current = L.featureGroup().addTo(instance);
     const observer = new ResizeObserver(() => instance.invalidateSize());
     observer.observe(host.current);
@@ -204,8 +207,8 @@ function TripMap({markers}) {
     if (!fitted.current) { fit(); fitted.current = true; }
   }, [markers]);
   return <>
-    <div ref={host} className="need-map travel-map" role="region" aria-label="Live trip map" />
-    <div className="field-row"><Button onClick={fit}>Fit trip markers</Button><small>V Volunteer · P Pickup · S Shelter · R Revised stop</small></div>
+    <div ref={host} className="need-map travel-map" role="region" aria-label={t('Live trip map')} />
+    <div className="field-row"><Button onClick={fit}>{t("Fit trip markers")}</Button><small>{t("V Volunteer · P Pickup · S Shelter · R Revised stop")}</small></div>
   </>;
 }
 
@@ -243,28 +246,28 @@ export function LiveTrips({id,workspace:w}) {
   const markers = new Map();
   for (const row of rows) {
     if (row.state === 'sharing' && row.lat !== undefined) markers.set(row.actor, {
-      point:[row.lat,row.lon],label:row.volunteer + (row.stale?' (last known position)':' (volunteer)'),symbol:'V',
+      point:[row.lat,row.lon],label:t(row.stale?'{name} (last known position)':'{name} (volunteer)',{name:row.volunteer}),symbol:'V',
     });
     for (const pickup of row.trips) {
       const stock = w.stock.find(s=>s.id===pickup.stockId);
       const shelter = w.requests.find(r=>r.id===pickup.requestId);
-      if (stock?.mapPoint) markers.set('P'+stock.id,{point:stock.mapPoint,label:'Pickup: '+stock.name,symbol:'P'});
-      if (shelter?.mapPoint) markers.set('S'+shelter.id,{point:shelter.mapPoint,label:'Shelter: '+shelter.name,symbol:'S'});
+      if (stock?.mapPoint) markers.set('P'+stock.id,{point:stock.mapPoint,label:t('Pickup: {name}',{name:stock.name}),symbol:'P'});
+      if (shelter?.mapPoint) markers.set('S'+shelter.id,{point:shelter.mapPoint,label:t('Shelter: {name}',{name:shelter.name}),symbol:'S'});
       for (const stop of proposedStops(w,pickup.proposal)) {
         if (stop?.mapPoint && stop.id !== stock?.id && stop.id !== shelter?.id) markers.set('R'+stop.id,
-          {point:stop.mapPoint,label:'Revised stop: '+stop.name,symbol:'R'});
+          {point:stop.mapPoint,label:t('Revised stop: {name}',{name:stop.name}),symbol:'R'});
       }
     }
   }
-  return <section className="panel live-trips"><h2>Live volunteers</h2>
-    {error && <p role="alert">{error.message}</p>}
-    {!rows.length && !error && <p>No volunteer is on an active trip.</p>}
-    {markers.size > 0 && <TripMap markers={[...markers.values()]} />}
+  return <section className="panel live-trips"><h2>{t("Live volunteers")}</h2>
+    {error && <p role="alert">{tm(error.message)}</p>}
+    {!rows.length && !error && <p>{t("No volunteer is on an active trip.")}</p>}
+    {markers.size > 0 && <TripMap key={getLanguage()} markers={[...markers.values()]} />}
     {rows.map(row=><div className="field-record" key={row.actor}>
-      <b>{row.volunteer}</b> · {{sharing:row.stale?'Out of date':'Sharing',paused:'Paused',off:'Not sharing'}[row.state]}
-      {row.at && row.state!=='off' && ` · updated ${ageLabel(row.ageSeconds)}`}
-      {row.stale && <span className="stale-flag"> ⚠ stale</span>}
-      {row.state==='sharing' && !row.stale && <div>Near {row.lat.toFixed(3)}, {row.lon.toFixed(3)}{row.accuracy!==undefined && ` · ±${row.accuracy} m`}</div>}
+      <b>{row.volunteer}</b> · {{sharing:row.stale?t('Out of date'):t('Sharing'),paused:t('Paused'),off:t('Not sharing')}[row.state]}
+      {row.at && row.state!=='off' && ` · ${t('updated {age}',{age:ageLabel(row.ageSeconds)})}`}
+      {row.stale && <span className="stale-flag"> {t("⚠ stale")}</span>}
+      {row.state==='sharing' && !row.stale && <div>{t('Near {lat}, {lon}',{lat:formatNumber(row.lat,{minimumFractionDigits:3,maximumFractionDigits:3}),lon:formatNumber(row.lon,{minimumFractionDigits:3,maximumFractionDigits:3})})}{row.accuracy!==undefined && ` · ±${formatNumber(row.accuracy)} m`}</div>}
       {row.trips.map(pickup=><Estimate key={pickup.id} row={row} w={w} pickup={pickup} checkedAt={data.checkedAt}/>)}
     </div>)}
   </section>;

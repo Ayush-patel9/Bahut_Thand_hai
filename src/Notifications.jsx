@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useState} from 'react';
 import {Button} from './ui.jsx';
+import { dateTime, msg, t, tm } from './i18n.mjs';
 
 const POLL_MS = 30000;
 
@@ -15,7 +16,7 @@ export function useNotifications(id,workspace) {
       ...(body&&{body:JSON.stringify(body)}),
     });
     const out = await response.json().catch(()=>({}));
-    if (!response.ok) throw Error(out.error||'Notifications are unavailable.');
+    if (!response.ok) throw Error(out.error||msg('Notifications are unavailable.'));
     setData(out.notifications);
     setError('');
     return out.notifications;
@@ -53,15 +54,15 @@ function PhoneAlerts({centre}) {
   },[data?.push.devices]);
   async function run(task) {
     setBusy(true);setMessage('');
-    try {await task()} catch(e) {setMessage(e.message||'That did not work.')} finally {setBusy(false)}
+    try {await task()} catch(e) {setMessage(e.message||msg('That did not work.'))} finally {setBusy(false)}
   }
   const enable = ()=>run(async()=>{
-    if (await Notification.requestPermission()!=='granted') throw Error('Notifications are blocked for this site. Allow them in your browser settings to turn this on.');
+    if (await Notification.requestPermission()!=='granted') throw Error(msg('Notifications are blocked for this site. Allow them in your browser settings to turn this on.'));
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription() ??
       await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(data.push.publicKey)});
     await call({op:'subscribe',subscription:subscription.toJSON()});
-    setMessage('Phone alerts are on for this device.');
+    setMessage(msg('Phone alerts are on for this device.'));
   });
   const disable = ()=>run(async()=>{
     const registration = await navigator.serviceWorker.getRegistration();
@@ -69,23 +70,23 @@ function PhoneAlerts({centre}) {
     await call({op:'unsubscribe',endpoint:subscription?.endpoint});
     await subscription?.unsubscribe();
     setDevice(false);
-    setMessage('Phone alerts are off for this device.');
+    setMessage(msg('Phone alerts are off for this device.'));
   });
   let body;
-  if (data.push.mode==='off') body = <p>This server is not set up for push messages. Alerts still appear here and while the app is open.</p>;
-  else if (!supported()) body = <p>This browser cannot receive push messages. Alerts still appear here.</p>;
-  else if (permission==='denied') body = <p>Notifications are blocked for this site. Allow them in your browser settings, then reload this page.</p>;
+  if (data.push.mode==='off') body = <p>{t("This server is not set up for push messages. Alerts still appear here and while the app is open.")}</p>;
+  else if (!supported()) body = <p>{t("This browser cannot receive push messages. Alerts still appear here.")}</p>;
+  else if (permission==='denied') body = <p>{t("Notifications are blocked for this site. Allow them in your browser settings, then reload this page.")}</p>;
   else body = <>
-    <p>Get pickup reminders and changes on this device even when WarmRoute is closed. Messages carry a short summary only.</p>
+    <p>{t("Get pickup reminders and changes on this device even when WarmRoute is closed. Messages carry a short summary only.")}</p>
     <div className="field-row">
-      {device ? <Button disabled={busy} onClick={disable}>Turn off on this device</Button> : <Button variant="primary" disabled={busy||device===null} onClick={enable}>Turn on phone alerts</Button>}
-      <Button disabled={busy} onClick={()=>run(()=>call({op:'test'}))}>Send a test</Button>
+      {device ? <Button disabled={busy} onClick={disable}>{t("Turn off on this device")}</Button> : <Button variant="primary" disabled={busy||device===null} onClick={enable}>{t("Turn on phone alerts")}</Button>}
+      <Button disabled={busy} onClick={()=>run(()=>call({op:'test'}))}>{t("Send a test")}</Button>
     </div>
   </>;
-  return <section className="panel"><h2>Phone alerts</h2>{body}<p role="status" aria-live="polite">{message}</p></section>;
+  return <section className="panel"><h2>{t("Phone alerts")}</h2>{body}<p role="status" aria-live="polite">{tm(message)}</p></section>;
 }
 
-const when = at => new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+const when = at => dateTime(at,{dateStyle:'medium',timeStyle:'short'});
 
 export function Notifications({centre,go}) {
   const {data,error,call} = centre;
@@ -100,27 +101,27 @@ export function Notifications({centre,go}) {
     await run({op:'prefs',prefs:{[key]:value}});
     setChoices(c=>{const {[key]:_,...rest}=c;return rest});
   }
-  if (!data) return <section className="panel"><h1>Notifications</h1>{error?<p role="alert">{error}</p>:<p>Loading…</p>}</section>;
+  if (!data) return <section className="panel"><h1>{t("Notifications")}</h1>{error?<p role="alert">{tm(error)}</p>:<p>{t("Loading…")}</p>}</section>;
   const [read,unread] = [data.items.filter(i=>i.read),data.items.filter(i=>!i.read)];
   return <div className="notifications">
     <section className="panel">
-      <div className="field-row"><h1>Notifications</h1><b role="status" aria-live="polite">{data.unread ? `${data.unread} unread` : 'All caught up'}</b>
-        <Button disabled={!data.unread} onClick={()=>run({op:'read',all:true})}>Mark all as read</Button>
-        <Button disabled={!read.length} onClick={()=>run({op:'clear'})}>Clear read</Button></div>
-      {(error||message) && <p role="alert">{message||error}</p>}
-      {!data.items.length && <p>No notifications yet. Reminders and changes that concern you will show up here.</p>}
+      <div className="field-row"><h1>{t("Notifications")}</h1><b role="status" aria-live="polite">{data.unread ? t('{count} unread',{count:data.unread}) : t('All caught up')}</b>
+        <Button disabled={!data.unread} onClick={()=>run({op:'read',all:true})}>{t("Mark all as read")}</Button>
+        <Button disabled={!read.length} onClick={()=>run({op:'clear'})}>{t("Clear read")}</Button></div>
+      {(error||message) && <p role="alert">{tm(message||error)}</p>}
+      {!data.items.length && <p>{t("No notifications yet. Reminders and changes that concern you will show up here.")}</p>}
       <ul className="note-list">{[...unread,...read].map(item=><li key={item.id} className={item.read?'note read':'note unread'}>
-        <div><b>{item.title}</b>{!item.read && <span className="note-dot" aria-label="Unread"/>}
-          <p>{item.body}</p><small>{when(item.at)} · {data.categories.find(c=>c.key===item.category)?.label}</small></div>
+        <div><b>{tm(item.title)}</b>{!item.read && <span className="note-dot" aria-label={t("Unread")}/>}
+          <p>{tm(item.body)}</p><small>{when(item.at)} · {tm(data.categories.find(c=>c.key===item.category)?.label)}</small></div>
         <div className="note-actions">
-          {item.pickupId && <Button onClick={()=>{run({op:'read',ids:[item.id]});go('pickups')}}>Open pickups</Button>}
-          <Button onClick={()=>run({op:item.read?'unread':'read',ids:[item.id]})}>{item.read?'Mark unread':'Mark read'}</Button>
+          {item.pickupId && <Button onClick={()=>{run({op:'read',ids:[item.id]});go('pickups')}}>{t("Open pickups")}</Button>}
+          <Button onClick={()=>run({op:item.read?'unread':'read',ids:[item.id]})}>{item.read?t('Mark unread'):t('Mark read')}</Button>
         </div>
       </li>)}</ul>
     </section>
-    <section className="panel"><h2>What to be told about</h2>
-      <p>Choose which alerts you receive. A muted type is not recorded and not sent.</p>
-      {data.categories.map(c=><label key={c.key} className="confirm"><input type="checkbox" checked={choices[c.key] ?? c.enabled} onChange={e=>choose(c.key,e.target.checked)}/> {c.label}</label>)}
+    <section className="panel"><h2>{t("What to be told about")}</h2>
+      <p>{t("Choose which alerts you receive. A muted type is not recorded and not sent.")}</p>
+      {data.categories.map(c=><label key={c.key} className="confirm"><input type="checkbox" checked={choices[c.key] ?? c.enabled} onChange={e=>choose(c.key,e.target.checked)}/> {tm(c.label)}</label>)}
     </section>
     <PhoneAlerts centre={centre}/>
   </div>;

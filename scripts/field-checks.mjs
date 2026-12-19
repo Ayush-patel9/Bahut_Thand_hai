@@ -48,7 +48,7 @@ try {
     await page.getByText('Delivery plan',{exact:true}).waitFor();
     await click('Open navigation');
     await click('Dispatch');
-    await page.getByLabel('Field language').waitFor();
+    await page.locator('.language-switcher select').waitFor();
   };
   let tileRequests=0;
   await page.route('https://tile.openstreetmap.org/**',route=>{tileRequests++;return route.abort()});
@@ -56,7 +56,7 @@ try {
   await dispatch();
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
   for (const lang of ['bn','hi','en']){
-    await page.getByLabel('Field language').selectOption(lang);
+    await page.locator('.language-switcher select').selectOption(lang);
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),'overflow '+lang);
   }
   await page.locator('.need-pin').waitFor();

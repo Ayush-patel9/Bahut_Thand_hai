@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Button} from './ui.jsx';
+import { msg, t, tm } from './i18n.mjs';
 
 export function DriverCode({code}) {
   const [image,setImage]=useState('');
@@ -8,8 +9,8 @@ export function DriverCode({code}) {
     import('qrcode').then(({default:qr})=>qr.toDataURL(code,{width:200})).then(url=>{if(active)setImage(url)});
     return ()=>{active=false};
   },[code]);
-  return <details><summary>Show handoff QR</summary>
-    {image && <img src={image} width="180" alt="Delivery verification QR"/>}
+  return <details><summary>{t("Show handoff QR")}</summary>
+    {image && <img src={image} width="180" alt={t("Delivery verification QR")}/>}
     <code style={{display:'block'}}>{code}</code></details>;
 }
 
@@ -33,12 +34,12 @@ export function ScanCode(){
       const result=decode(pixels.data,pixels.width,pixels.height);
       if(!/^[a-f0-9]{12}$/.test(result?.data))throw Error();
       setCode(result.data);
-      setNotice('Code read. Verify the count before saving.');
-    }catch{setCode('');setNotice('Could not read the image. Enter the driver code manually.')}
+      setNotice(msg('Code read. Verify the count before saving.'));
+    }catch{setCode('');setNotice(msg('Could not read the image. Enter the driver code manually.'))}
   }
-  return <><label>Scan a photo of the driver QR<input type="file" accept="image/*" capture="environment" onChange={scan}/></label>
-    <label>Driver code<input name="handoff" value={code} required pattern="[a-f0-9]{12}" onChange={e=>setCode(e.target.value.trim().toLowerCase())}/></label>
-    <small role="status">{notice}</small></>;
+  return <><label>{t("Scan a photo of the driver QR")}<input type="file" accept="image/*" capture="environment" onChange={scan}/></label>
+    <label>{t("Driver code")}<input name="handoff" value={code} required pattern="[a-f0-9]{12}" onChange={e=>setCode(e.target.value.trim().toLowerCase())}/></label>
+    <small role="status">{tm(notice)}</small></>;
 }
 
 export function Passkey({id,register=false}){
@@ -63,7 +64,7 @@ export function Passkey({id,register=false}){
       location.reload();
     }catch(e){setNotice(e.message)}
   }
-  return <div>{register && <p>Enrolling replaces this invitation. Save the drive URL and use your passkey for future sign-ins.</p>}
-    <Button onClick={run}>{register?'Protect my role with a passkey':'Sign in with passkey'}</Button>
-    <small role="status">{notice}</small></div>;
+  return <div>{register && <p>{t("Enrolling replaces this invitation. Save the drive URL and use your passkey for future sign-ins.")}</p>}
+    <Button onClick={run}>{register?t('Protect my role with a passkey'):t('Sign in with passkey')}</Button>
+    <small role="status">{tm(notice)}</small></div>;
 }

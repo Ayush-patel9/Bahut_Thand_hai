@@ -1,4 +1,5 @@
 import { workspaceView } from '../server/domain.mjs';
+import { dateTime, formatNumber, getLanguage, t } from './i18n.mjs';
 
 export function totals(workspace, item) {
   const requests = workspace.requests.filter((r) => r.item === item && !r.stale && !r.overdue);
@@ -14,22 +15,19 @@ export function totals(workspace, item) {
 }
 
 export function units(item, n) {
+  if (getLanguage() !== 'en') return formatNumber(n) + ' ' + t(item).toLowerCase();
   return n + ' ' + (n === 1 ? item.slice(0, -1) : item).toLowerCase();
 }
 
 export function draft(workspace, item, point) {
   const { gap, pending } = totals(workspace, item);
   if (!gap) return '';
-  return (
-    'Our drive still needs ' +
-    units(item, gap) +
-    '. ' +
-    (pending ? 'Check ' + units(item, pending) + ' awaiting return first. ' : '') +
-    (point ? 'Collection point: ' + point + '. ' : '') +
-    'Please confirm with the coordinator before bringing supplies. Checked ' +
-    new Date(workspace.checkedAt).toLocaleString('en-IN') +
-    '.'
-  );
+  return [
+    t('Our drive still needs {need}.', { need: units(item, gap) }),
+    pending && t('Check {pending} awaiting return first.', { pending: units(item, pending) }),
+    point && t('Collection point: {point}.', { point }),
+    t('Please confirm with the coordinator before bringing supplies. Checked {time}.', { time: dateTime(workspace.checkedAt, { dateStyle: 'medium', timeStyle: 'medium' }) }),
+  ].filter(Boolean).join(' ');
 }
 
 export function previewStock(workspace, id, extra) {

@@ -18,20 +18,22 @@ import { ImportDialog, ArchiveDialog, CatalogDialog } from './Records.jsx';
 import { rememberDrive, forgetDrive, knownDrives, canOpen } from './drives.mjs';
 import { Offer,ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
+import { msg, t, tn } from './i18n.mjs';
+import { LanguageSwitcher, useLanguage } from './Language.jsx';
 // Charts and exports load only when a coordinator opens Analytics, keeping them out of the field app's first download.
 const Analytics = lazy(() => import('./Analytics.jsx'));
 
 const pages = [
-  { id: 'overview', title: 'Overview', icon: LayoutGrid },
-  { id: 'stock', title: 'Collection points', icon: Package },
-  { id: 'requests', title: 'Shelter requests', icon: Building2 },
-  { id: 'pickups', title: 'Pickups', icon: Truck },
-  { id: 'incidents', title: 'Incidents', icon: ShieldAlert },
-  { id: 'analytics', title: 'Analytics', icon: ChartColumn },
-  { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
-  { id: 'activity', title: 'Activity', icon: History },
-  { id: 'people', title: 'People & shelters', icon: Users },
-  { id: 'notifications', title: 'Notifications', icon: Bell },
+  { id: 'overview', title: msg('Overview'), icon: LayoutGrid },
+  { id: 'stock', title: msg('Collection points'), icon: Package },
+  { id: 'requests', title: msg('Shelter requests'), icon: Building2 },
+  { id: 'pickups', title: msg('Pickups'), icon: Truck },
+  { id: 'incidents', title: msg('Incidents'), icon: ShieldAlert },
+  { id: 'analytics', title: msg('Analytics'), icon: ChartColumn },
+  { id: 'dispatch', title: msg('Dispatch'), icon: Snowflake },
+  { id: 'activity', title: msg('Activity'), icon: History },
+  { id: 'people', title: msg('People & shelters'), icon: Users },
+  { id: 'notifications', title: msg('Notifications'), icon: Bell },
 ];
 
 class ApiError extends Error {
@@ -50,7 +52,7 @@ async function request(path, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.workspace) {
-    throw new ApiError(data.error || 'WarmRoute could not connect. Try again in a moment.', response.status);
+    throw new ApiError(data.error || msg('WarmRoute could not connect. Try again in a moment.'), response.status);
   }
   return data;
 }
@@ -202,30 +204,30 @@ function exportCsv(workspace) {
 }
 
 function Brand() {
-  return <div className="brand"><span className="brand-mark"><Heart size={20} fill="none" strokeWidth={2.3} /><i /></span><strong>WarmRoute</strong></div>;
+  return <div className="brand"><span className="brand-mark"><Heart size={20} fill="none" strokeWidth={2.3} /><i /></span><strong>{t("WarmRoute")}</strong></div>;
 }
 
 function Sidebar({ page, go, session, open, mobile, setMobile, unread }) {
   const workspace = session?.workspace;
   return (
     <>
-      {mobile && <button className="sidebar-overlay" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+      {mobile && <button className="sidebar-overlay" aria-label={t("Close navigation")} onClick={() => setMobile(false)} />}
       <aside className={`sidebar ${mobile ? 'sidebar-open' : ''}`}>
-        <div className="sidebar-top"><Brand /><button className="icon-button mobile-close" type="button" aria-label="Close navigation" onClick={() => setMobile(false)}><X size={20} /></button></div>
+        <div className="sidebar-top"><Brand /><button className="icon-button mobile-close" type="button" aria-label={t("Close navigation")} onClick={() => setMobile(false)}><X size={20} /></button></div>
         <button className="workspace-picker" type="button" disabled={!workspace} onClick={() => open({ kind: 'workspace' })}>
           <IconBox icon={Snowflake} size={17} />
-          <span><strong>{workspace?.title ?? 'Winter relief'}</strong><small>{workspace?.mode === 'empty' ? workspace.member.role : 'Demo workspace'}</small></span>
+          <span><strong>{workspace?.title ?? t('Winter relief')}</strong><small>{workspace?.mode === 'empty' ? t(workspace.member.role) : t('Demo workspace')}</small></span>
           <ChevronDown size={15} aria-hidden="true" />
         </button>
-        <nav aria-label="Main navigation">
-          <p>WORKSPACE</p>
+        <nav aria-label={t("Main navigation")}>
+          <p>{t("WORKSPACE")}</p>
           {pages.filter(({ id }) => (id !== 'notifications' || (workspace && workspace.member.role !== 'demo')) && (id !== 'people' || workspace?.member.role === 'coordinator') && (id !== 'analytics' || ['coordinator', 'demo'].includes(workspace?.member.role))).map(({ id, title, icon: Icon }) => <button key={id} type="button" className={`nav-item ${id === page ? 'nav-active' : ''}`}
-            aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{title}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={`${unread} unread`}>{unread}</span>}</button>)}
+            aria-current={id === page ? 'page' : undefined} disabled={!workspace} onClick={() => go(id)}><Icon size={19} strokeWidth={1.8} aria-hidden="true" />{t(title)}{id === 'notifications' && unread > 0 && <span className="nav-badge" aria-label={t('{count} unread', { count: unread })}>{unread}</span>}</button>)}
         </nav>
         {workspace && <div className="sidebar-bottom">
           <button className="storage-card" type="button" onClick={() => open({ kind: 'workspace' })}>
             <span className="storage-icon"><Database size={17} aria-hidden="true" /></span>
-            <span><strong>{workspace.storage}</strong><small><i /> Workspace storage</small></span>
+            <span><strong>{t(workspace.storage)}</strong><small><i /> {t("Workspace storage")}</small></span>
             <ArrowUpRight size={15} aria-hidden="true" />
           </button>
         </div>}
@@ -239,6 +241,7 @@ function timingKey(workspace) {
 }
 
 function App() {
+  useLanguage();
   const { session, loadError, load, save, update, refresh,offline } = useWorkspace();
   const [pending,setPending]=useState(null);
   useEffect(()=>{setPending(JSON.parse(sessionStorage.getItem('pending-'+session?.id)||'null'));},[session?.id]);
@@ -309,14 +312,14 @@ function App() {
         if (command.type === 'revise-run' && !command.id) {
           const latest = await refresh(session.id);
           if (latest.version !== command.planVersion || timingKey(latest) !== modal.timing) {
-            throw new ApiError('Plan changed. Reopen the delivery to confirm current quantities.',409);
+            throw new ApiError(msg('Plan changed. Reopen the delivery to confirm current quantities.'),409);
           }
         }
         if(command.id){
           const state=await refresh(session.id);
           if(saved(state))return finish(state);
           if(command.type==='revise-run' && timingKey(state)!==modal.original.timing){
-            throw new ApiError('Plan changed. Review the pickup again.',409);
+            throw new ApiError(msg('Plan changed. Review the pickup again.'),409);
           }
         }
         const result = await sendCommand(payload);
@@ -371,7 +374,7 @@ function App() {
         await refresh(session.id);
         setRaceResults(results);
       } catch {
-        setDialogError('Refresh failed. Check Pickups before trying again.');
+        setDialogError(msg('Refresh failed. Check Pickups before trying again.'));
         setRaceResults(results.map(r=>({...r,status:undefined})));
       }
     });
@@ -386,7 +389,7 @@ function App() {
         save(result.id, result.workspace);
         close();
         go(mode === 'history' ? 'analytics' : 'overview');
-        setToast({ message: mode === 'history' ? 'Sample history ready. Its figures are synthetic.' : mode !== 'empty' ? 'New demo ready.' : 'Blank workspace created.' });
+        setToast({ message: mode === 'history' ? msg('Sample history ready. Its figures are synthetic.') : mode !== 'empty' ? msg('New demo ready.') : msg('Blank workspace created.') });
       } catch (error) {
         if (session) setDialogError(error.message);
         else setToast({ message: error.message, error: true });
@@ -424,54 +427,55 @@ function App() {
   useEffect(()=>{
     if(['revise','draft','preview'].includes(modal?.kind) && workspace && (modal.planVersion!==workspace.version || modal.timing!==timingKey(workspace)) && !busy){
       close();
-      setToast({message:'Plan changed. Reopen the action to review current quantities.',error:true});
+      setToast({message:msg('Plan changed. Reopen the action to review current quantities.'),error:true});
     }
   },[workspace,modal,busy]);
-  const workspaceTitle = pages.find((item) => item.id === page).title;
+  const workspaceTitle = t(pages.find((item) => item.id === page).title);
   return (
     <>
       <a className="skip-link" href="#main-content" onClick={(event) => {
         event.preventDefault();
         document.getElementById('main-content').focus();
-      }}>Skip to content</a>
+      }}>{t("Skip to content")}</a>
       <Sidebar page={page} go={go} session={session} open={open} mobile={mobile} setMobile={setMobile} unread={centre.data?.unread ?? 0} />
       <div className="app-shell">
         <header className="topbar">
           <div className="breadcrumb">
-            <button className="icon-button mobile-menu" type="button" aria-label="Open navigation" onClick={() => setMobile(true)}><Menu size={21} /></button>
-            <span>Workspace</span><ChevronRight size={14} aria-hidden="true" /><strong>{workspaceTitle}</strong>
+            <button className="icon-button mobile-menu" type="button" aria-label={t("Open navigation")} onClick={() => setMobile(true)}><Menu size={21} /></button>
+            <span>{t("Workspace")}</span><ChevronRight size={14} aria-hidden="true" /><strong>{workspaceTitle}</strong>
           </div>
+          <LanguageSwitcher />
           {workspace && <div className="top-actions">
-            {workspace.mode === 'demo' && <span className="demo-badge"><i /> Demo data</span>}
-            <Button aria-label="Refresh workspace" onClick={()=>refresh(session.id).catch(e=>setToast({message:e.message,error:true}))}>↻</Button>
-            <Button className="share-button"  icon={Link2} onClick={() => open({ kind: 'workspace' })}>Share</Button>
+            {workspace.mode === 'demo' && <span className="demo-badge"><i /> {t("Demo data")}</span>}
+            <Button aria-label={t("Refresh workspace")} onClick={()=>refresh(session.id).catch(e=>setToast({message:e.message,error:true}))}>↻</Button>
+            <Button className="share-button"  icon={Link2} onClick={() => open({ kind: 'workspace' })}>{t("Share")}</Button>
             {['demo','coordinator'].includes(workspace.member.role) && <div className="new-menu" ref={menuRef}>
-              <Button icon={Plus} variant="primary" aria-expanded={menu} onClick={() => setMenu(!menu)}>New entry<ChevronDown size={14} aria-hidden="true" /></Button>
+              <Button icon={Plus} variant="primary" aria-expanded={menu} onClick={() => setMenu(!menu)}>{t("New entry")}<ChevronDown size={14} aria-hidden="true" /></Button>
               {menu && <div className="dropdown">
-                <button type="button" onClick={() => open({ kind: 'stock' })}><Package size={17} /> Log donation stock</button>
-                <button type="button" onClick={() => open({ kind: 'request' })}><ClipboardList size={17} /> Add shelter request</button>
+                <button type="button" onClick={() => open({ kind: 'stock' })}><Package size={17} /> {t("Log donation stock")}</button>
+                <button type="button" onClick={() => open({ kind: 'request' })}><ClipboardList size={17} /> {t("Add shelter request")}</button>
               </div>}
             </div>}
           </div>}
         </header>
         <main id="main-content" className="content" tabIndex={-1}>
-          {workspace && pending && <div className="dispatch-warning"><span>Receipt awaiting reconciliation. Check the current load before retrying.</span>
-            <Button onClick={()=>submit(pending,'Receipt reconciled.',false)}>Retry receipt</Button>
-            <Button onClick={()=>{sessionStorage.removeItem('pending-'+session.id);setPending(null)}}>Discard draft</Button></div>}
-          {workspace && offline && <ErrorMessage message="Refresh failed. Check your connection and refresh before acting."/>}
+          {workspace && pending && <div className="dispatch-warning"><span>{t("Receipt awaiting reconciliation. Check the current load before retrying.")}</span>
+            <Button onClick={()=>submit(pending,msg('Receipt reconciled.'),false)}>{t("Retry receipt")}</Button>
+            <Button onClick={()=>{sessionStorage.removeItem('pending-'+session.id);setPending(null)}}>{t("Discard draft")}</Button></div>}
+          {workspace && offline && <ErrorMessage message={t("Refresh failed. Check your connection and refresh before acting.")}/>}
           {!workspace && <section className="panel loading-state" aria-live="polite">
             <IconBox icon={Snowflake} size={23} />
-            <h1>{loadError ? 'Workspace unavailable' : 'Opening WarmRoute…'}</h1>
+            <h1>{loadError ? t('Workspace unavailable') : t('Opening WarmRoute…')}</h1>
             <ErrorMessage message={loadError?.message} />{loadError?.status===403 && <Passkey id={currentId()}/> }
-            {loadError && <div className="loading-actions"><Button onClick={load}>Try again</Button><Button variant="primary" disabled={busy} onClick={() => create('demo')}>Open a fresh demo</Button></div>}
+            {loadError && <div className="loading-actions"><Button onClick={load}>{t("Try again")}</Button><Button variant="primary" disabled={busy} onClick={() => create('demo')}>{t("Open a fresh demo")}</Button></div>}
           </section>}
           {workspace && page === 'overview' && <Dashboard key={session.id} workspace={workspace} go={go} open={open} />}
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && (
             <Registry focus={focus} key={page+JSON.stringify(focus)} type={page} workspace={workspace} go={go} open={open} busy={busy}
               perform={(type, pickup) => submit({ type, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
-                'accept-plan':'Route approved.', 'decline-plan':'Proposal withdrawn. Load stays with driver.',
-                release: 'Pickup released. Stock is available again.', collect: 'Pickup marked as collected.',
-                reopen: 'Pickup reopened. The items are still set aside for the shelter.', 'free-items': 'Items returned to available stock.',
+                'accept-plan':msg('Route approved.'), 'decline-plan':msg('Proposal withdrawn. Load stays with driver.'),
+                release: msg('Pickup released. Stock is available again.'), collect: msg('Pickup marked as collected.'),
+                reopen: msg('Pickup reopened. The items are still set aside for the shelter.'), 'free-items': msg('Items returned to available stock.'),
               }[type], false)}
               exportPickups={() => exportCsv(workspace)} />
           )}
@@ -479,10 +483,10 @@ function App() {
           {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
           {workspace && page === 'incidents' && <Incidents workspace={workspace} open={open} busy={busy}
             investigate={(incident) => submit({ type: 'update-incident', targetId: incident.id, expectedStatus: incident.status, status: 'investigating' },
-              'Report moved to investigating.', false)}
+              msg('Report moved to investigating.'), false)}
             archive={(incident, archiving) => submit({ type: archiving ? 'archive-record' : 'restore-record', kind: 'incident', targetId: incident.id },
-              archiving ? 'Report archived.' : 'Report restored.', false)} />}
-          {workspace && page === 'analytics' && ['coordinator', 'demo'].includes(workspace.member.role) && <Suspense fallback={<section className="panel loading-state" aria-live="polite"><h1>Analytics</h1><p>Loading charts…</p></section>}>
+              archiving ? msg('Report archived.') : msg('Report restored.'), false)} />}
+          {workspace && page === 'analytics' && ['coordinator', 'demo'].includes(workspace.member.role) && <Suspense fallback={<section className="panel loading-state" aria-live="polite"><h1>{t("Analytics")}</h1><p>{t("Loading charts…")}</p></section>}>
             <Analytics key={session.id} workspace={workspace} id={session.id} create={create} busy={busy} />
           </Suspense>}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
@@ -518,18 +522,18 @@ function App() {
         onForget={(id) => { forgetDrive(id); open({ kind: 'workspace' }); }}
         rename={async (title) => { const result = await sendCommand({ type: 'rename-workspace', title }); update(session.id, result.workspace); rememberDrive(session.id, result.workspace); }} />}
       {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
-      {workspace && modal?.kind==='retry' && <Dialog title="Update status uncertain" onClose={close} busy={busy}>
-        <p>The connection failed. Check the saved workspace and retry this exact update.</p>
+      {workspace && modal?.kind==='retry' && <Dialog title={t("Update status uncertain")} onClose={close} busy={busy}>
+        <p>{t("The connection failed. Check the saved workspace and retry this exact update.")}</p>
         <ErrorMessage message={dialogError}/>
-        <Button disabled={busy} onClick={()=>submit(modal.payload,modal.success)}>Check and retry</Button>
+        <Button disabled={busy} onClick={()=>submit(modal.payload,modal.success)}>{t("Check and retry")}</Button>
       </Dialog>}
-      {workspace && modal?.kind==='handoff' && <Dialog title="Delivery changed" onClose={close}>
+      {workspace && modal?.kind==='handoff' && <Dialog title={t("Delivery changed")} onClose={close}>
         <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===modal.changeId)} copy/>
-        <Button variant="primary" onClick={close}>View pickups</Button>
+        <Button variant="primary" onClick={close}>{t("View pickups")}</Button>
       </Dialog>}
       {workspace && ['draft','preview'].includes(modal?.kind) && modal.planVersion===workspace.version &&
         <SupplyDialog workspace={workspace} modal={modal} onClose={close}/>}
-      {workspace && modal?.kind==='offer' && <Dialog title="Check the updated plan" description={modal.reason} onClose={close}>
+      {workspace && modal?.kind==='offer' && <Dialog title={t("Check the updated plan")} description={modal.reason} onClose={close}>
         <Offer workspace={workspace} modal={modal} open={open}/>
       </Dialog>}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}

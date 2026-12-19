@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {Button, ScheduleTime} from './ui.jsx';
 import {CopyText} from './drive.jsx';
+import { dateTime, formatNumber, t, tn } from './i18n.mjs';
 
 export function Gap({workspace,go}) {
   const [site,setSite]=useState('');
@@ -21,31 +22,31 @@ export function Gap({workspace,go}) {
     groups.set(key,g);
   }
   return <section className="panel gap-board">
-    <div className="section-head"><div><h2>Tonight Gap</h2>
-      <p>Open need drops only after receipt. The gap also credits trips estimated to arrive by the deadline.</p>
-    </div><Button onClick={()=>go('requests')}>Review needs</Button></div>
+    <div className="section-head"><div><h2>{t("Tonight Gap")}</h2>
+      <p>{t("Open need drops only after receipt. The gap also credits trips estimated to arrive by the deadline.")}</p>
+    </div><Button onClick={()=>go('requests')}>{t("Review needs")}</Button></div>
     {attention.length>0 && <div className="dispatch-warning">
-      <b>{attention.length} {attention.length===1?'load needs':'loads need'} review</b>
-      <Button onClick={()=>go('pickups')}>Review pickups</Button>
+      <b>{tn(attention.length,'{count} load needs review','{count} loads need review')}</b>
+      <Button onClick={()=>go('pickups')}>{t("Review pickups")}</Button>
     </div>}
     {requests.map(r=><div key={r.id} className="gap-line">
-      <div><strong>{r.name}</strong><small>{r.item} {r.size} · {r.neededBy?<ScheduleTime at={r.neededBy}/>: 'No deadline'}</small></div>
-      {r.stale ? <strong>Reconfirm need</strong> : <>
-        <span>{r.outstanding} open</span><span>{r.inbound} expected</span>
-        <strong>{r.gap===null?'No deadline':r.gap+' gap'}</strong></>}
+      <div><strong>{r.name}</strong><small>{t(r.item)} {r.size && t(r.size)} · {r.neededBy?<ScheduleTime at={r.neededBy}/>: t('No deadline')}</small></div>
+      {r.stale ? <strong>{t("Reconfirm need")}</strong> : <>
+        <span>{t('{outstanding} open',{outstanding:r.outstanding})}</span><span>{t('{inbound} expected',{inbound:r.inbound})}</span>
+        <strong>{r.gap===null?t('No deadline'):t('{gap} gap',{gap:r.gap})}</strong></>}
     </div>)}
-    <p>Received by deadline {Array.from(groups,([key,g])=>key+' '+g.received+'/'+g.total).join(' · ') || '—'}. Excluded {requests.filter(r=>r.stale||!r.neededBy).length} unconfirmed or undated requests.</p>
-    <small>Travel estimates use 15 minutes within an area and 35 across areas. Reconfirm requests after 24 hours.</small>
+    <p>{t('Received by deadline {groups}. Excluded {count} unconfirmed or undated requests.',{groups:Array.from(groups,([key,g])=>key.split(' ').map(part=>t(part)).join(' ')+' '+formatNumber(g.received)+'/'+formatNumber(g.total)).join(' · ') || '—',count:requests.filter(r=>r.stale||!r.neededBy).length})}</p>
+    <small>{t("Travel estimates use 15 minutes within an area and 35 across areas. Reconfirm requests after 24 hours.")}</small>
     {shortages.length>0 && workspace.member.role==='coordinator' && points.length>0 && <details>
-      <summary>Share unmet supply needs</summary>
-      <label>Confirm a receiving point
+      <summary>{t("Share unmet supply needs")}</summary>
+      <label>{t("Confirm a receiving point")}
         <select value={site} onChange={e=>setSite(e.target.value)}>
-          <option value="">Select a staffed point</option>
+          <option value="">{t("Select a staffed point")}</option>
           {points.map(s=><option value={s.id} key={s.id}>{s.name} · {s.area}</option>)}
         </select>
       </label>
-      {point && <CopyText label="Copy current shortage" text={'Please bring clean, usable donations to '+point.name+', '+point.area+'. '+shortages.map(r=>
-        (r.remaining-r.planned)+' '+r.item+' '+(r.size||'')+' needed by '+new Date(r.neededBy).toLocaleString()+' (confirmed '+new Date(r.verifiedAt).toLocaleString()+')').join('. ')+'. Check availability before travelling.'}/>}
+      {point && <CopyText label={t("Copy current shortage")} text={t('Please bring clean, usable donations to {name}, {area}.',{name:point.name,area:point.area})+' '+shortages.map(r=>
+        t('{count} {item} {size} needed by {time} (confirmed {confirmed})',{count:r.remaining-r.planned,item:t(r.item),size:r.size?t(r.size):'',time:dateTime(r.neededBy),confirmed:dateTime(r.verifiedAt)})).join('. ')+'. '+t('Check availability before travelling.')}/>}
     </details>}
   </section>;
 }

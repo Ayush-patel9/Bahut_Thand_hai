@@ -152,12 +152,13 @@ try{
   await coord.getByText('Tonight Gap',{exact:true}).scrollIntoViewIfNeeded();
   await shot(coord,'final');
   await click(coord,'Dispatch');
-  await coord.getByLabel('Field language').selectOption('bn');
   await coord.getByLabel('City').selectOption('Kolkata');
+  await coord.locator('.language-switcher select').selectOption('bn');
   await shot(coord,'dispatch');
-  await coord.getByLabel('Field language').selectOption('hi');
-  await coord.getByLabel('City').selectOption('Delhi NCR');
+  await coord.locator('.language-switcher select').selectOption('hi');
   await shot(coord,'hindi');
+  await coord.locator('.language-switcher select').selectOption('en');
+  await coord.getByLabel('City').selectOption('Delhi NCR');
   await coord.getByLabel('Pledged count').fill('3');
   await write(coord,'Log pledge');
   assert.ok((await read(key)).stock.every(s=>s.available===0));

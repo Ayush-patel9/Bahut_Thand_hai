@@ -1,3 +1,4 @@
+import { t } from './i18n.mjs';
 // The drives this browser has opened, so an authorised person can move between them. Only labels are kept here.
 // Access keys stay in sessionStorage, so a drive can be re-entered without its link only while its key is still held.
 const KEY = 'warmroute-drives';
@@ -24,4 +25,4 @@ export function forgetDrive(id) {
 
 // A private drive can be opened again only while this tab still holds its key. Demo drives need none.
 export const canOpen = (drive) => drive.mode === 'demo' || Boolean(sessionStorage.getItem('access-' + drive.id));
-export const driveLabel = (drive) => drive.title || (drive.mode === 'demo' ? 'Demo drive ' : 'Private drive ') + drive.id.slice(0, 6);
+export const driveLabel = (drive) => drive.title || t(drive.mode === 'demo' ? 'Demo drive {id}' : 'Private drive {id}', { id: drive.id.slice(0, 6) });
