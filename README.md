@@ -36,16 +36,24 @@ The other action counts separate stock ready for assignment, missed or reopened 
 
 1. Choose **Share → New blank workspace**. Save the coordinator link privately. Use one browser tab per role. Credentials stay in session storage after opening an invitation. Anyone holding a link can use that role. All invited members can read the drive. Use aliases only.
 2. The coordinator enters inspected stock and shelter needs. Pick an exact jacket size and set the delivery deadline. Under **Share**, generate a separate volunteer invitation for each driver and a shelter invitation for each request line. Send links through a trusted channel. Only the receiving shelter link can confirm receipt on that line.
-3. A volunteer chooses a match, capacity and pickup cutoff. Confirm collection online before leaving the site. Each volunteer link can hold one active load. A deadline reduction before collection can resize or cancel holds. Check the new count before taking anything.
+3. A volunteer chooses a match, capacity and pickup cutoff. Confirm collection online before leaving the site. Each volunteer link can hold one active load. A quantity reduction before collection can resize or cancel holds. Check the new count before taking anything.
 4. Change the requested total under **Shelter requests**. Include prior receipts. A reduction trims holds first. Any excess in transit stays with the driver. Under **Pickups**, the coordinator selects **Change delivery**, reviews an alternate stop or return and requests approval. The driver accepts or withdraws the proposal. If the workspace changed, withdraw and propose again. A coordinator logs physical returns.
-5. Match the short pickup ID at handoff. Shelter staff enter the usable count and inspection result. A shortage reopens demand. Export pickup history as CSV. **Tonight Gap** separates outstanding demand from expected arrivals by deadline. The coordinator can copy a shortage notice after selecting a staffed point. Every donation still requires intake.
+5. Match the short pickup ID at handoff. On private drives, scan a photo of the driver’s QR or enter the 12-character code for that specific stop. Shelter staff enter the usable count and inspection result. A shortage reopens demand. Export pickup history as CSV. **Tonight Gap** separates outstanding demand from expected arrivals by deadline. The coordinator can copy a shortage notice after selecting a staffed point. Every donation still requires intake.
+
+### Field workflow
+
+- **Passkeys.** Open the invitation on localhost or HTTPS. Save the clean drive URL after opening it. Use **Share → Protect my role with a passkey** to retire the original invite. Reopen the saved URL and sign in with the same passkey after the 12-hour session expires. Use a separate browser profile for each role.
+- **Pickup alerts.** Volunteers can opt in under **Dispatch**. Allow browser notifications and keep the app visible so it can poll. Reminders cover pickup deadlines within 15 minutes, surplus and route proposals. The app suppresses repeated alerts for the same pickup state within a tab. There is no closed-app push delivery.
+- **Offline receipts.** A failed receipt is kept in the current tab. Leave that tab open, confirm the latest quantities after reconnecting and use **Retry receipt**. Inspect any stale assignment before resubmitting. A cached screen cannot confirm a pickup.
+- **Weather and routing.** In Dispatch choose English, Hindi or Bengali for the field controls, then Delhi NCR or Kolkata. **Check weather** queries Open-Meteo for the city center. **Road times** sends only the public meeting coordinates you enter to the OSRM demo server. This route preview checks up to six stops against deadlines, excludes traffic and service time, and does not update a driver’s assignment. Use **Estimate** if the provider is unavailable.
+- **Pledges.** Coordinators record pledges against an existing lot. Only inspected, accepted quantities enter stock.
 
 ### Limits and assumptions
 
 - Travel is a synthetic estimate of 15 minutes within an area and 35 across areas. The first retained stop of a reroute is estimated at 15 minutes. Verify real opening hours, capacity and journey safety with the destination. This is a greedy planner.
 - After 24 hours requests need reconfirmation by editing and saving. The deadline KPI uses the current request totals and the deadline recorded at each receipt. Stale and undated lines are excluded. The metric does not measure people served.
-- Expiration uses the server clock on reads and writes, including the visible tab’s 15-second poll. No background scheduler runs. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
-- The whole drive uses a single versioned item. Up to 60 entries per register, 180 retained pickup legs and a 350,000-byte JSON guard apply. IDs and events are retained within that bound. Retries return current state. Export regularly. Private invitation links are bearer credentials with no identity provider or self-service recovery. Older drives created without role links remain shared. Create a new private drive for the protected workflow.
+- Expiration uses the server clock on reads and writes, including the visible tab’s 15-second poll. Locally there is no background timer. The AWS template includes a one-minute EventBridge schedule to sweep overdue leases. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
+- The whole drive uses a single versioned item. Up to 60 entries per register, 180 retained pickup legs and a 350,000-byte JSON guard apply. IDs and events are retained within that bound. Retries return current state. Export regularly. Private invitations grant access to the bearer until passkey enrollment. There is no self-service account recovery. Older drives created without role links remain shared. Create a new private drive for the protected workflow.
 
 ## Replay the disruption
 
@@ -67,19 +75,24 @@ node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
 ```
 
-On 19 December 2026 IST, 18 tests passed per adapter, including forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
+The file-backed suite passed 27 tests, including forced concurrent reads. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
 
 ```sh
 browser_tools=$(mktemp -d)
 npm install --prefix "$browser_tools" playwright@1.66.1
-PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs" node scripts/browser-checks.mjs
+export PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs"
+node scripts/browser-checks.mjs
+node scripts/private-drive-checks.mjs
+node scripts/field-checks.mjs
+# Optional external checks with public test coordinates
+LIVE_FIELD_CHECKS=1 node scripts/field-checks.mjs
 ```
 
 The Chrome checks run the built app at 360, 820 and 1280 pixels, print a temporary screenshot directory and remove the test database. The tests include two independent users, a lost response after commit, old dialogs, a failed fetch and cumulative returns.
 
 ## Architecture and AWS evidence
 
-The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem and PutItem permission on its DynamoDB table.
+The React/Vite app calls a Node API. A single versioned workspace holds both stock and shelter requests. Concurrent writers use AWS SDK conditional writes. An outdated update triggers a fresh read and revalidation. The browser reuses the pure domain planner for previews and the API validates all mutations. In the SAM template an API Gateway HTTP API sends UI and API traffic to one Node.js 22 Lambda with GetItem, PutItem and Scan permissions on its DynamoDB table.
 
 With SAM CLI installed, reproduce the local package check using
 

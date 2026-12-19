@@ -1,4 +1,4 @@
-import {useState,useEffect} from 'react';
+import {useState,useEffect,useSyncExternalStore} from 'react';
 import {Button,Select} from './ui.jsx';
 import {bestRoute,summary} from './dispatch.mjs';
 import {ITEMS,travelMinutes} from '../server/domain.mjs';
@@ -10,19 +10,50 @@ const labels={
   bn:['বিতরণ','আবহাওয়া','আবহাওয়া দেখুন','এলাকা অনুযায়ী বাকি চাহিদা','প্রাপ্ত','বাকি','সর্বনিম্ন পূরণ','সবচেয়ে পুরোনো জরুরি চাহিদা','পথ পরিকল্পনা','শুরু','গন্তব্য','আনুমানিক সময়','সড়কপথে সময়','সময়ের মধ্যে পৌঁছানো সম্ভব নয়','নিশ্চিত অনুরোধ নেই','পিকআপ বিজ্ঞপ্তি','পিকআপ','তথ্য নেই','মিনিট','কম্বল','জ্যাকেট','সোয়েটার','শীতের কিট','আমার যাত্রা','সম্ভাব্য পৌঁছানোর সময়','পিকআপের সময়সীমা','পথ গ্রহণ করুন','পরিবর্তন প্রত্যাখ্যান','সংগ্রহ করেছি','চলমান যাত্রা নেই','দানের প্রতিশ্রুতি','লক্ষ্যের বেশি']
 };
 
+function subscribeAlerts(update) {
+  window.addEventListener('warmroute-alerts',update);
+  window.addEventListener('storage',update);
+  return ()=>{
+    window.removeEventListener('warmroute-alerts',update);
+    window.removeEventListener('storage',update);
+  };
+}
+
+function useAlerts(id,actor) {
+  const key='alerts-'+id+'-'+actor;
+  const enabled=useSyncExternalStore(subscribeAlerts,()=>localStorage.getItem(key)==='yes');
+  function toggle(value) {
+    localStorage.setItem(key,value?'yes':'no');
+    window.dispatchEvent(new Event('warmroute-alerts'));
+  }
+  return [enabled,toggle];
+}
+
 export function Alerts({workspace,id}){
+  const actor=workspace?.member.actor;
+  const [enabled]=useAlerts(id,actor);
   useEffect(()=>{
-    if(!workspace||!('Notification' in window)||Notification.permission!=='granted'||localStorage.getItem('alerts-'+id)!=='yes')return;
-    const mine=workspace.pickups.filter(p=>p.owner===workspace.member.actor && (p.proposal || p.surplus || (p.status==='claimed' && Date.parse(p.pickupBy)-Date.now()<900000)));
+    if(!enabled || workspace?.member.role!=='volunteer' ||
+      !('Notification' in window) || Notification.permission!=='granted')return;
+    const mine=workspace.pickups.filter(p=>p.owner===actor &&
+      (p.proposal || p.surplus || (p.status==='claimed' && Date.parse(p.pickupBy)-Date.now()<900000)));
     const signature=JSON.stringify(mine.map(p=>[p.id,p.proposal?.id,p.surplus]));
-    const k='last-alert-'+id;
+    const k='last-alert-'+id+'-'+actor;
     if(!mine.length){sessionStorage.removeItem(k);return;}
     if(sessionStorage.getItem(k)===signature)return;
+    const options={tag:'warmroute-'+id+'-'+actor,body:'Check Pickups for a deadline or revised route.'};
     sessionStorage.setItem(k,signature);
-    const options={tag:'warmroute-'+id,body:'Check Pickups for a deadline or revised route.'};
-    if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(r=>r.showNotification('WarmRoute',options)).catch(()=>{});
-    else try{new Notification('WarmRoute',options)}catch{}
-  },[workspace,id]);
+    async function show() {
+      if(navigator.serviceWorker?.controller){
+        const registration=await navigator.serviceWorker.ready;
+        await registration.showNotification('WarmRoute',options);
+      }else new Notification('WarmRoute',options);
+    }
+    show().catch(()=>{
+      // Let the next refresh retry a failed reminder without erasing a newer one.
+      if(sessionStorage.getItem(k)===signature)sessionStorage.removeItem(k);
+    });
+  },[workspace,id,actor,enabled]);
   return null;
 }
 
@@ -106,7 +137,7 @@ export function Dispatch({workspace:w,id,send,busy,go}){
   const [lang,language]=useState(localStorage.getItem('field-lang')||'en');
   const [city,setCity]=useState(localStorage.getItem('field-city')||'Delhi NCR');
   const [weather,setWeather]=useState(null);
-  const [alerts,toggle]=useState(localStorage.getItem('alerts-'+id)==='yes');
+  const [alerts,toggle]=useAlerts(id,w.member.actor);
   const [item,setItem]=useState(w.requests[0]?.item||ITEMS[0]);
   const t=labels[lang]||labels.en;
   const s=summary(w,item);
@@ -129,7 +160,7 @@ export function Dispatch({workspace:w,id,send,busy,go}){
     {w.member.role==='volunteer' && <section className="panel"><div className="field-row"><h2>{t[23]}</h2>
       <Button onClick={async()=>{
         if(alerts || ('Notification' in window && await Notification.requestPermission()==='granted')){
-          localStorage.setItem('alerts-'+id,alerts?'no':'yes');toggle(!alerts);
+          toggle(!alerts);
         }else window.alert('Browser notifications unavailable or denied.');
       }}>{t[15]} {alerts?'✓':'○'}</Button><Button onClick={()=>go('pickups')}>{t[16]}</Button></div>
       {!trips.length && <p>{t[29]}</p>}
