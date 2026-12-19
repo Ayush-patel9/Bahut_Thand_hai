@@ -170,3 +170,6 @@
    stop never pulls in the whole Devanagari font. */
 html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Anek Devanagari Variable', 'Noto Sans', system-ui, sans-serif; }
 .run-share { justify-self: center; font-weight: 600; color: var(--purple); order: 3; }
+.run-voice { justify-self: center; order: 4; background: none; border: 0; font: inherit; font-weight: 600; color: var(--muted); padding: 6px 10px; }
+.run-voice[aria-pressed="true"]::before { content: "🔊 "; }
+.run-voice[aria-pressed="false"]::before { content: "🔇 "; }

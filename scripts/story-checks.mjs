@@ -133,8 +133,25 @@ try {
     page.allowConflicts = false;
     const drive = await readDrive(site, id);
     const run = drive.pickups.find((p) => p.proposal);
+    // The phone's own speech, replaced by a recorder with one Hindi voice; the driver had turned reading on.
+    await page.context().addInitScript(() => {
+      if (location.protocol === 'about:') return;
+      window.spoken = JSON.parse(sessionStorage.getItem('test-spoken') ?? '[]');
+      const voices = [{ lang: 'hi-IN', name: 'Test Hindi' }];
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => voices, cancel() {}, addEventListener() {}, removeEventListener() {},
+        speak: (utterance) => { window.spoken.push(utterance.text); sessionStorage.setItem('test-spoken', JSON.stringify(window.spoken)); } } });
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+      localStorage.setItem('warmroute-voice', 'on');
+    });
     await visit(page, `${site}/#workspace=${id}&run=${run.id}`);
     await page.locator('[data-testid=run-card][data-state=change]').waitFor();
+    await page.waitForFunction(() => window.spoken.length > 0);
+    assert.deepEqual(await page.evaluate(() => window.spoken), ['प्लान बदला है। Seva Community Home को अब 12 कंबल चाहिए। बाकी 8 Asha Night Shelter ले जाइए। गाड़ी रोककर जवाब दीजिए।']);
+    assert.equal(await page.getByRole('button', { name: 'Read changes aloud' }).getAttribute('aria-pressed'), 'true');
+    await page.reload();
+    await page.locator('[data-testid=run-card][data-state=change]').waitFor();
+    await page.waitForTimeout(500);
+    assert.equal((await page.evaluate(() => window.spoken)).length, 1, 'a change is read once, not again after a reload');
     await axe(page, 'Run card, change waiting, 360px');
     const runShare = decodeURIComponent(await page.locator('.run-share').getAttribute('href'));
     assert.match(runShare, new RegExp(`Your run: 20 blankets from Hostel Gate to Seva Community Home\\. Open it here: .*#workspace=${id}&run=${run.id}$`), runShare);

@@ -137,7 +137,10 @@ function useWorkspace(landing) {
     setSession({ id, workspace });
     localStorage.setItem('warmroute-workspace', id);
     rememberDrive(id, workspace);
-    window.history.replaceState(null, '', `${location.pathname}#workspace=${encodeURIComponent(id)}`);
+    // The address keeps the drive and an open run or receive card (so a reload stays on it), never an access key.
+    const hash = new URLSearchParams(location.hash.slice(1));
+    const card = hash.get('workspace') === id && (hash.get('run') ? `&run=${encodeURIComponent(hash.get('run'))}` : hash.get('receive') ? `&receive=${encodeURIComponent(hash.get('receive'))}` : '');
+    window.history.replaceState(null, '', `${location.pathname}#workspace=${encodeURIComponent(id)}${card || ''}`);
   }
 
   function update(id, workspace) {
@@ -351,6 +354,12 @@ function App() {
   function go(id,selection=null) {
     setFocus(selection);
     setPage(id);
+    // The drive in the address is always the current one (save() writes it); only the open card changes here.
+    const drive = new URLSearchParams(location.hash.slice(1)).get('workspace');
+    if (drive) {
+      const card = id === 'run' && selection ? `&run=${encodeURIComponent(selection)}` : id === 'receive' && selection ? `&receive=${encodeURIComponent(selection)}` : '';
+      window.history.replaceState(null, '', `${location.pathname}#workspace=${encodeURIComponent(drive)}${card}`);
+    }
     setMobile(false);
     window.scrollTo(0, 0);
   }

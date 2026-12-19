@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { savedName } from './client.mjs';
-import { dateTime, formatNumber, t } from './i18n.mjs';
+import { dateTime, formatNumber, t, translate } from './i18n.mjs';
+import { announce, chooseVoice, setVoice, voiceAfterTap, voiceOn } from './voice.mjs';
 import { ErrorMessage } from './ui.jsx';
 
 // One run on a phone: one headline, one main action, one way out. It follows the run through a change of plan,
@@ -31,6 +32,33 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
   const [handing, setHanding] = useState(null);
   const { kind, legs } = runState(workspace, runId);
   const name = legs[0]?.volunteer || savedName(id);
+  const [voice, setVoiceState] = useState(voiceOn);
+  const [hasVoice, setHasVoice] = useState(true);
+  const waiting = useRef(null);
+  waiting.current = kind === 'change' ? legs[0].proposal.id : null;
+  useEffect(() => {
+    if (typeof speechSynthesis === 'undefined') { setHasVoice(false); return undefined; }
+    const check = () => setHasVoice(!!chooseVoice(speechSynthesis.getVoices()));
+    check();
+    speechSynthesis.addEventListener?.('voiceschanged', check);
+    return () => speechSynthesis.removeEventListener?.('voiceschanged', check);
+  }, []);
+  // A change is read aloud once per proposal, even across reloads, and once more after 20 s without an answer.
+  const latest = useRef(null);
+  latest.current = { workspace, legs };
+  const proposalId = kind === 'change' ? legs[0].proposal.id : null;
+  useEffect(() => {
+    if (!proposalId || !voice || sessionStorage.getItem('warmroute-spoken-' + proposalId)) return undefined;
+    sessionStorage.setItem('warmroute-spoken-' + proposalId, '1');
+    const { workspace: drive, legs: [run] } = latest.current;
+    const leg = (type) => run.proposal.legs?.find((entry) => entry.leg === type);
+    const lot = drive.stock.find((entry) => entry.id === run.stockId);
+    return announce({
+      shelter: shelterOf(drive, run.requestId)?.name, keep: leg('keep')?.quantity, item: (lot?.item ?? 'items').toLowerCase(),
+      itemHi: translate('hi', lot?.item ?? 'Items'), second: shelterOf(drive, leg('send')?.requestId)?.name, send: leg('send')?.quantity,
+      back: leg('back')?.quantity, point: lot?.name,
+    }, () => waiting.current === proposalId);
+  }, [proposalId, voice]);
   const run = async (command) => {
     setError('');
     try { await perform(command); } catch (failure) { setError(failure.message); }
@@ -51,7 +79,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
       const point = pointOf(workspace, first);
       headline = kind === 'late' ? t('Still going?') : t('Take {count} {item} to {shelter}', { count: units, item: things, shelter: shelter?.name });
       lines = [{ n: units, title: point?.name, detail: first.pickupBy ? t('Pick up by {time}', { time: time(first.pickupBy) }) : t('Pick up when you can') }];
-      main = { label: t('I’ve picked them up'), testid: 'run-main', onClick: () => run({ type: 'collect', targetId: first.id, planVersion: workspace.version }) };
+      main = { label: t('I’ve picked them up'), testid: 'run-main', onClick: () => { voiceAfterTap(); setVoiceState(voiceOn()); return run({ type: 'collect', targetId: first.id, planVersion: workspace.version }); } };
       second = { label: kind === 'late' ? t('Let someone else go') : t('I can’t go'), testid: 'run-second', onClick: () => run({ type: 'release', targetId: first.id }) };
       break;
     }
@@ -126,6 +154,9 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
           href={`https://wa.me/?text=${encodeURIComponent(t('Your run: {count} {item} from {point} to {shelter}. Open it here: {link}', {
             count: units, item: things, point: pointOf(workspace, first)?.name, shelter: shelter?.name,
             link: `${location.origin}/#workspace=${encodeURIComponent(id)}&run=${encodeURIComponent(runId)}` }))}`}>{t('Send this run on WhatsApp')}</a>}
+        {['road', 'change'].includes(kind) && (hasVoice
+          ? <button className="run-voice" type="button" aria-pressed={voice} onClick={() => { setVoice(!voice); setVoiceState(!voice); if (voice) speechSynthesis.cancel(); }}>{t('Read changes aloud')}</button>
+          : <p className="run-voice muted">{t('No voice on this phone')}</p>)}
         {main && <button className="btn" type="button" data-testid={main.testid} disabled={busy} onClick={main.onClick}>{main.label}</button>}
         {second && <button className="btn alt" type="button" data-testid={second.testid} disabled={busy} onClick={second.onClick}>{second.label}</button>}
       </div>
