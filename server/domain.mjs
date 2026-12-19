@@ -8,6 +8,26 @@ export class DomainError extends Error {
   }
 }
 
+// Coarse public area centers for the fictional Delhi drive, never actual shelters.
+const exampleAreas = {
+  'Civil Lines':[28.68,77.22], Dwarka:[28.59,77.05],
+  'Lajpat Nagar':[28.57,77.24], Saket:[28.52,77.21],
+  North:[28.72,77.17], East:[28.64,77.30],
+};
+
+function setMapPoint(entry, point) {
+  if (point === undefined) return;
+  if (point === null) {
+    delete entry.mapPoint;
+    return;
+  }
+  if (!Array.isArray(point) || point.length!==2 || !point.every(Number.isFinite) ||
+      Math.abs(point[0])>85 || Math.abs(point[1])>180) {
+    throw new DomainError('Enter a latitude from −85 to 85 and a longitude from −180 to 180.');
+  }
+  entry.mapPoint=point.map(n=>Number(n.toFixed(2)));
+}
+
 export function initialWorkspace(mode, now = new Date().toISOString()) {
   const at = (minutes) => new Date(Date.parse(now) - minutes * 60_000).toISOString();
   const workspace = {
@@ -21,7 +41,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     for (const [area,quantity] of [['North',40],['East',20]]) {
       const item='Blankets';
       workspace.stock.push({id:'lot-'+area,name:'Depot '+area,area,quantity,item,inspected:true});
-      workspace.requests.push({id:'need-'+area,name:'Shelter '+area,area,quantity,item,
+      workspace.requests.push({id:'need-'+area,name:'Shelter '+area,area,quantity,item,mapPoint:exampleAreas[area],
         priority:'Urgent',verifiedAt:now,createdAt:now,neededBy:at(-180)});
     }
     return workspace;
@@ -53,6 +73,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
     { id: 'a4', kind: 'deliver', message: 'Ananya delivered 24 blankets to Yamuna Night Shelter.', at: at(56) },
   ];
   for (const r of workspace.requests) {
+    r.mapPoint = exampleAreas[r.area];
     r.verifiedAt = now;
     if (r.item === 'Jackets') r.size = 'Adult M';
   }
@@ -356,6 +377,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       if (entry.item === 'Jackets') entry.size = choice(command.size, SIZES, 'Jacket size');
       if (isStock) entry.inspected = command.inspected !== false;
       if (!isStock) {
+        setMapPoint(entry,command.mapPoint);
         entry.verifiedAt = now;
         entry.priority = choice(command.priority, PRIORITIES, 'Priority');
         entry.createdAt = now;
@@ -394,6 +416,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
           p.updatedAt = now;
           trim -= cut;
         }
+        setMapPoint(entry,command.mapPoint);
         entry.verifiedAt = now;
       }
       entry.quantity = amount;

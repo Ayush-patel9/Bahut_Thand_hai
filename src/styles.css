@@ -350,3 +350,15 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .dispatch .heat{justify-content:space-between;margin:5px 0;padding:10px;border-radius:8px}
 .dispatch .field-record{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
 @media(max-width:850px){.dispatch .field-columns{grid-template-columns:minmax(0,1fr)}.dispatch{grid-template-columns:minmax(0,1fr)}}
+
+.map-entry summary {cursor:pointer;color:#603691;font-weight:700}
+.map-grid {display:grid;grid-template-columns:minmax(0,2fr) minmax(210px,1fr);gap:16px}
+.need-map.leaflet-container {isolation:isolate;height:340px;border-radius:14px;margin-bottom:10px;background-color:#f0edf6;background-image:linear-gradient(#ded9e6 1px,transparent 1px),linear-gradient(90deg,#ded9e6 1px,transparent 1px);background-size:32px 32px}
+.need-map .need-pin {display:grid;place-items:center;color:white;font:bold 14px Manrope,sans-serif;border-radius:50%;border:2px solid white;background:#472464;box-shadow:0 2px 6px #31284955}
+.need-map .need-pin.selected {outline:3px solid #49246b;background:#ad173f}
+.heat-scale {width:76px;height:8px;background:linear-gradient(90deg,#ffe788,#ff993f,#bd2145);border-radius:8px}
+.need-list {position:relative;max-height:390px;overflow:auto}
+.need-list button {width:100%;display:flex;justify-content:space-between;gap:8px;padding:12px;border:0;border-radius:10px;background:#f6f3fa;color:#422760;margin-bottom:6px;text-align:left}
+.need-list button[aria-expanded=true] {background:#523186;color:white}
+.need-detail {padding:8px 4px 14px;font-size:13px}
+@media(max-width:800px){.map-grid{grid-template-columns:minmax(0,1fr)}.need-map.leaflet-container{height:270px}}

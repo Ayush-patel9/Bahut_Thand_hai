@@ -1,3 +1,4 @@
+import ShortageMap from './ShortageMap.jsx';
 import {useState,useEffect,useSyncExternalStore} from 'react';
 import {Button,Select} from './ui.jsx';
 import {bestRoute,summary} from './dispatch.mjs';
@@ -169,8 +170,8 @@ export function Dispatch({workspace:w,id,send,busy,go}){
         {p.status==='claimed' && <Button disabled={busy} onClick={()=>send({type:'collect',targetId:p.id},t[28])}>{t[28]}</Button>}
         {p.proposal && <><p>{p.proposal.preview}</p>{['accept-plan','decline-plan'].map((type,i)=><Button key={type} disabled={busy} onClick={()=>send({type,targetId:p.id,proposalId:p.proposal.id},t[26+i])}>{t[26+i]}</Button>)}</>}
       </div>)}</section>}
+    <ShortageMap requests={w.requests} demo={w.mode==="demo"} lang={lang} t={t} item={item} setItem={setItem}/>
     <div className="field-columns"><section className="panel"><h2>{t[3]}</h2>
-      <Select aria-label="Item category" value={item} onChange={e=>setItem(e.target.value)}>{ITEMS.map((name,i)=><option key={name} value={name}>{t[19+i]}</option>)}</Select>
       {s.regions.length===0 && <p>{t[14]}</p>}
       {s.regions.map(([area,n])=><div className="heat" key={area} style={{backgroundColor:'rgba(230,106,48,'+(0.04+0.42*n/Math.max(1,s.regions[0][1]))+')'}}><span>{area}</span><b>{n}</b></div>)}
       {[[4,s.received],[5,s.open],[6,s.floor===null?'—':s.floor+'%'],[7,s.waiting+' '+t[18]],[31,s.extra]].map(([i,v])=><div key={i} className="heat"><span>{t[i]}</span><b>{v}</b></div>)}

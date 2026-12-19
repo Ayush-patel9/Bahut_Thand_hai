@@ -34,7 +34,7 @@ try {
   };
   const row={item:'Blankets',area:'Central',quantity:10};
   await act('add-stock',{...row,id:stockId,name:'Campus',inspected:true});
-  await act('add-request',{...row,id:requestId,name:'City Shelter',priority:'Urgent',neededBy:new Date(Date.now()+10800000).toISOString()});
+  await act('add-request',{...row,id:requestId,name:'City Shelter',mapPoint:[28.68,77.22],priority:'Urgent',neededBy:new Date(Date.now()+10800000).toISOString()});
   await act('invite',{inviteRole:'volunteer',key:driver});
   browser=await chromium.launch({channel:'chrome'});
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,permissions:['notifications']});
@@ -50,6 +50,8 @@ try {
     await click('Dispatch');
     await page.getByLabel('Field language').waitFor();
   };
+  let tileRequests=0;
+  await page.route('https://tile.openstreetmap.org/**',route=>{tileRequests++;return route.abort()});
   await page.goto(url+'&key='+driver);
   await dispatch();
   await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
@@ -57,6 +59,9 @@ try {
     await page.getByLabel('Field language').selectOption(lang);
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),'overflow '+lang);
   }
+  await page.locator('.need-pin').waitFor();
+  await page.getByText(/Show streets via/).waitFor();
+  assert.equal(tileRequests,0);
   console.log('PASS 390px touch layout, three languages, service worker ready');
   if(process.env.LIVE_FIELD_CHECKS==='1'){
     await page.getByLabel(/City Shelter/).check();

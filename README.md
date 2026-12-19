@@ -47,6 +47,9 @@ The other action counts separate stock ready for assignment, missed or reopened 
 - **Passkeys.** Open the invitation on localhost or HTTPS. Save the clean drive URL after opening it. Use **Share → Protect my role with a passkey** to retire the original invite. Reopen the saved URL and sign in with the same passkey after the 12-hour session expires. Use a separate browser profile for each role.
 - **Pickup alerts.** Volunteers can opt in under **Dispatch**. Allow browser notifications and keep the app visible so it can poll. Reminders cover pickup deadlines within 15 minutes, surplus and route proposals. The app suppresses repeated alerts for the same pickup state within a tab. There is no closed-app push delivery.
 - **Offline receipts.** A failed receipt is kept in the current tab. Leave that tab open, confirm the latest quantities after reconnecting and use **Retry receipt**. Inspect any stale assignment before resubmitting. A cached screen cannot confirm a pickup.
+- **Shortage map.** Open Dispatch in a fresh demo. Filter by item and priority, then select a numbered pin or area in the ranked list. Heat shows relative concentrations of outstanding items. Counts include reserved items until receipt. Requests awaiting verification are counted separately. The item filter also controls the area breakdown below the map.
+- **Adding a location.** Under Shelter requests, add or edit a request and expand Map location. Use a public area center. Members see coordinates rounded to two decimals. Both fields can be cleared. Requests without coordinates stay in the unmapped list. Changing the weather city leaves the map fitted to the actual drive.
+- **Map privacy.** Leaflet and Leaflet.heat draw the counts locally. Private drives start with streets off. Choosing Show streets sends the visible map area to [OpenStreetMap](https://www.openstreetmap.org/copyright) through tile requests. Demos load streets automatically. Pins and the list still work if tiles fail. Follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) when hosting.
 - **Weather and routing.** In Dispatch choose English, Hindi or Bengali for the field controls, then Delhi NCR or Kolkata. **Check weather** queries Open-Meteo for the city center. **Road times** sends only the public meeting coordinates you enter to the OSRM demo server. This route preview checks up to six stops against deadlines, excludes traffic and service time, and does not update a driver’s assignment. Use **Estimate** if the provider is unavailable.
 - **Pledges.** Coordinators record pledges against an existing lot. Only inspected, accepted quantities enter stock.
 
@@ -77,15 +80,12 @@ node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
 ```
 
-The suite covers forced concurrent reads and stale writes. The file adapter skips one DynamoDB-specific expiry check. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. For the browser suite use installed Google Chrome and an isolated Playwright installation.
+The suite covers forced concurrent reads and stale writes. The file adapter skips one DynamoDB-specific expiry check. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests with Node 22, checks both storage modes, prepares the Lambda package locally, runs the HTTP checks and replay, and exercises the built app in Chrome. It has read-only repository permissions and no deployment step.
+
+For browser tests, install Google Chrome and run the following after `npm ci` and `npm run build`. Playwright is included as a development dependency.
 
 ```sh
-browser_tools=$(mktemp -d)
-npm install --prefix "$browser_tools" playwright@1.66.1
-export PLAYWRIGHT_MODULE="$browser_tools/node_modules/playwright/index.mjs"
-node scripts/browser-checks.mjs
-node scripts/private-drive-checks.mjs
-node scripts/field-checks.mjs
+npm run test:browser
 # Optional external checks with public test coordinates
 LIVE_FIELD_CHECKS=1 node scripts/field-checks.mjs
 ```

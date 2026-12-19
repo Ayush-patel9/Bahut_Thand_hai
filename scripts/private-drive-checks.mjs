@@ -99,7 +99,7 @@ try{
     await refresh(p);
     await click(p,'Shelter requests');
     await p.getByRole('button',{name:/^Edit blankets/}).click();
-    await p.locator('dialog input[type=number]').fill(String(count));
+    await p.locator('dialog input[name=quantity]').fill(String(count));
     if(p===north)await shot(p,'edit');
     await write(p,'Save changes');
   }

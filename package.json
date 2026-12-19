@@ -12,7 +12,8 @@
     "start": "node server/http.mjs",
     "test": "node --test",
     "package:aws": "npm run build && node scripts/package-aws.mjs",
-    "db:init": "node scripts/create-table.mjs"
+    "db:init": "node scripts/create-table.mjs",
+    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.0.0",
@@ -21,6 +22,8 @@
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.3",
     "jsqr": "^1.4.0",
+    "leaflet": "^1.9.4",
+    "leaflet.heat": "^0.2.0",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
@@ -29,6 +32,7 @@
   "devDependencies": {
     "@extenddb/dev": "^1.2.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "playwright": "1.66.1",
     "vite": "^7.0.0"
   }
 }

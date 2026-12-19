@@ -1,0 +1,43 @@
+name: WarmRoute CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warmroute-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build and verify WarmRoute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      AWS_EC2_METADATA_DISABLED: 'true'
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Unit and integration tests with ExtendDB
+        run: npm test
+      - name: File storage tests
+        run: WARMROUTE_STORAGE=file npm test
+      - name: Build web app and prepare Lambda bundle
+        run: npm run package:aws
+      - name: HTTP checks and 50-claim replay
+        run: |
+          node scripts/local-checks.mjs
+          node scripts/local-replay.mjs
+      - name: Browser checks with isolated Chrome profiles
+        run: npm run test:browser
