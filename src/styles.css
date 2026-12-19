@@ -276,3 +276,26 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; }
 }
+
+.load, .choices, .copy-note { background:#f8f5ff; border:1px solid #e9e0f5; border-radius:12px; padding:13px; font-size:13px; line-height:1.55; overflow-wrap:anywhere; min-width:0; margin:0; }
+.load strong, .choices legend { color:var(--purple-dark); font-weight:850; }
+.load .copy-note { padding:10px 0 0; border:none; }
+.copy-note p { user-select:all; margin-bottom:9px; }
+.leg { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; border-top:1px solid #e5dcef; padding-top:5px; margin-top:5px; }
+.leg small { flex-basis:100%; }
+.dialog-body .choices label, .dialog-body .confirm { display:flex; align-items:center; gap:10px; line-height:1.55; padding:6px 0; }
+.dialog-body input:is([type=checkbox],[type=radio]) { min-height:18px; width:18px; flex:none; accent-color:var(--purple); }
+.delta { font-size:12px; margin:7px 0; line-height:1.5; }
+.dialog-body form { grid-template-columns:minmax(0,1fr); }
+.dialog-actions, .record-row, .view-heading { flex-wrap:wrap; }
+.record-main, .dialog-body, .match-content, .record-quantity { overflow-wrap:anywhere; min-width:0; }
+.dialog-actions { position:sticky; bottom:0; background:white; padding:8px 0; }
+.records-list .load { margin-top:14px; }
+@media(max-width:680px) {
+ .breadcrumb strong,.demo-badge { display:none; }
+ .topbar { padding-inline:7px; gap:3px; }
+ .top-actions,.breadcrumb { gap:3px; }
+ .top-actions .button { padding-inline:7px; }
+ .dialog-body { padding:14px; }
+ .form-grid { grid-template-columns:1fr; }
+}

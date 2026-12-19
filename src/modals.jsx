@@ -5,8 +5,9 @@ import { Button, Dialog, ErrorMessage, ItemIcon, localDateTime, readLocalTime, S
 const items = ['Blankets', 'Jackets', 'Sweaters', 'Winter kits'];
 const priorities = ['Normal', 'High', 'Urgent'];
 
-export function EntryDialog({ modal, onClose, submit, busy, error }) {
+export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error }) {
   const { entry, kind } = modal;
+  const [total,setTotal]=useState(entry?.quantity??'');
   const isStock = kind === 'stock';
   const action = entry ? 'edit' : 'add';
   const subject = isStock ? 'stock' : 'request';
@@ -26,7 +27,7 @@ export function EntryDialog({ modal, onClose, submit, busy, error }) {
           if (neededBy === undefined) return;
           values.neededBy = neededBy;
         }
-        submit({ ...values, type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
+        submit({ ...values, ...(entry&&!isStock && {planVersion:modal.planVersion}), type: `${action}-${kind}`, quantity: Number(values.quantity), targetId: entry?.id },
           entry ? 'Changes saved.' : isStock ? 'Stock added.' : 'Shelter request added.');
       }}>
         {!entry && <>
@@ -37,7 +38,7 @@ export function EntryDialog({ modal, onClose, submit, busy, error }) {
           {!entry && <label>Item<Select name="item" aria-label="Item">{items.map((item) => <option key={item}>{item}</option>)}</Select></label>}
           <label>{entry ? isStock ? 'Total received' : 'Total requested' : 'Quantity'}
             <input name="quantity" type="number" min={entry ? entry.quantity - (isStock ? entry.available : entry.remaining) : 1} max={999}
-              required defaultValue={entry?.quantity} placeholder="e.g. 24" autoFocus={Boolean(entry)} />
+              required value={total} onChange={e=>setTotal(e.target.value)} placeholder="e.g. 24" autoFocus={Boolean(entry)} />
           </label>
           {!isStock && <label>Priority<Select name="priority" aria-label="Priority" defaultValue={entry?.priority || 'Normal'}>
             {priorities.map((priority) => <option key={priority}>{priority}</option>)}
@@ -47,6 +48,11 @@ export function EntryDialog({ modal, onClose, submit, busy, error }) {
           <input name="neededBy" type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />
           <span className="form-hint" id="deadline-hint">Use the time the shelter needs the items, in your local time.</span>
         </label>}
+        {entry && !isStock && total!=='' && Number(total)<entry.quantity-entry.remaining && <div className="load">
+          {entry.delivered} received · {entry.reserved} held. Choose one eligible load or resolve other commitments first. Save priority and deadline changes separately.
+          {workspace.pickups.filter(p=>p.requestId===entry.id && p.status==='in_transit' && !p.revision && Number(total)>=entry.quantity-entry.remaining-p.quantity).map(p=>
+            <Button key={p.id} onClick={()=>open({kind:'revise',pickup:p,total,planVersion:modal.planVersion})}>Change delivery · {p.volunteer} · {p.quantity}</Button>)}
+        </div>}
         {entry && <p className="form-hint">The total includes items that are already reserved or delivered.</p>}
         <ErrorMessage message={error} />
         <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving…' : entry ? 'Save changes' : `Add ${subject}`}</Button></div>
@@ -60,8 +66,8 @@ function MatchSummary({ match }) {
     <div className="match-summary">
       <ItemIcon item={match.request.item} />
       <div><strong>{match.quantity} {match.request.item.toLowerCase()}</strong>
-        <span>{match.source.name} <ArrowRight size={13} /> {match.request.name}</span>
-        {match.request.neededBy && <span>{match.request.overdue ? 'Delivery was due' : 'Deliver by'} <ScheduleTime at={match.request.neededBy} /></span>}
+        <span>{match.back?'Return to '+match.source.name:<>{match.source.name} <ArrowRight size={13} /> {match.request.name}</>}</span>
+        {!match.back && match.request.neededBy && <span>{match.request.overdue ? 'Delivery was due' : 'Deliver by'} <ScheduleTime at={match.request.neededBy} /></span>}
       </div>
     </div>
   );

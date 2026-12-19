@@ -1,3 +1,4 @@
+import { Load } from './drive.jsx';
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowRight, Building2, Check, CircleAlert, CircleCheck, ClipboardList, FlaskConical,
@@ -45,7 +46,7 @@ export function Dashboard({ workspace, go, open }) {
       <section className="stats" aria-label="Winter drive totals">
         <Stat title="Available items" value={available} detail={`Across ${points} collection ${points === 1 ? 'point' : 'points'}`} icon={Package} />
         <Stat title="Open requests" value={openRequests.length} detail={`${displayNumber(unclaimed)} items still to assign`} icon={ClipboardList} tone="peach" />
-        <Stat title="Active pickups" value={active.length} detail={`${active.filter((entry) => entry.status === 'in_transit').length} en route to shelters`} icon={Truck} tone="blue" />
+        <Stat title="Active pickup legs" value={active.length} detail={`${active.filter((entry) => entry.status === 'in_transit').length} delivery legs in transit`} icon={Truck} tone="blue" />
         <Stat title="Items delivered" value={delivered} detail={`Across ${new Set(requests.filter((entry) => entry.delivered).map((entry) => JSON.stringify([entry.name, entry.area]))).size} shelters`} icon={CircleCheck} tone="mint" />
       </section>
 
@@ -217,8 +218,9 @@ export function Registry({ workspace, type, open, go, busy, perform, exportPicku
         </div>
         {entries.length ? (
           <ul className="records-list">
-            {entries.map((entry) => type === 'pickups'
-              ? <PickupRow key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
+            {entries.map((entry,index) => type === 'pickups'
+              ? <PickupRow group={entry.revision && !entries.slice(0,index).some(p=>p.revision?.changeId===entry.revision.changeId) &&
+                <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===entry.revision.changeId)}/>} key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
                 busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} />
               : <RecordRow key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })} />)}
           </ul>
@@ -246,20 +248,21 @@ function RecordRow({ entry, type, onEdit }) {
   );
 }
 
-function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
+function PickupRow({ group, entry, source, request, busy, perform, open, isDemo }) {
   const status = pickupStatus(entry);
-  const match = { source, request, quantity: entry.quantity };
+  const back=entry.revision?.leg==='back';
+  const match = { source, request, quantity: entry.quantity,back };
   const short = status === 'delivered' && entry.received < entry.quantity;
   return (
-    <li className="record-row pickup-row">
+    <li>{group}<div className="record-row pickup-row">
       <ItemIcon item={request.item} />
       <div className="record-main">
         <strong>{entry.quantity} {request.item.toLowerCase()}{entry.status !== 'open' && <> <span className="inline-dot">·</span> {entry.volunteer}</>}</strong>
-        <span>{source.name} <ArrowRight size={13} /> {request.name}</span>
+        <span>{back?'Return to '+source.name+' · Originally for '+request.name:<>{source.name} <ArrowRight size={13} /> {request.name}</>}</span>
         {entry.status === 'claimed' && entry.pickupBy && <span className={entry.missed ? 'time-overdue' : undefined}>
           {entry.missed ? 'Pickup was due' : 'Pick up by'} <ScheduleTime at={entry.pickupBy} />
         </span>}
-        {request.neededBy && entry.status !== 'released' && entry.status !== 'delivered' && <Deadline request={request} />}
+        {!back && request.neededBy && entry.status !== 'released' && entry.status !== 'delivered' && <Deadline request={request} />}
         {short && <span>{entry.received} of {entry.quantity} received
           {entry.returned > 0 && <> <span className="inline-dot">·</span> {entry.returned} returned</>}
         </span>}
@@ -280,15 +283,17 @@ function PickupRow({ entry, source, request, busy, perform, open, isDemo }) {
           {isDemo && <Button disabled={busy} onClick={() => open({ kind: 'race', match, pickup: entry })}>Try two volunteers</Button>}
           <Button variant="primary" disabled={busy} onClick={() => open({ kind: 'claim', match, pickup: entry })}>Take over</Button>
         </>}
+        {entry.status === 'in_transit' && !entry.revision && <Button disabled={busy} onClick={()=>open({kind:'revise',pickup:entry})}>Change delivery</Button>}
         {entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => open({ kind: 'delivery', match, pickup: entry })}>Record delivery</Button>}
         {entry.unaccounted > 0 && <Button disabled={busy} onClick={() => open({ kind: 'return', match, pickup: entry })}>Record return</Button>}
         {(entry.status === 'released' || entry.status === 'delivered') && <Timestamp at={entry.updatedAt} />}
       </div>
-    </li>
+    </div></li>
   );
 }
 
 const activityIcons = {
+  'revise-run':[Truck,'purple'],
   'add-stock': [Package, 'purple'], 'edit-stock': [Pencil, 'purple'],
   'add-request': [Building2, 'peach'], 'edit-request': [ClipboardList, 'peach'],
   claim: [HeartHandshake, 'purple'], collect: [Truck, 'blue'], deliver: [Check, 'mint'], release: [RefreshCw, 'neutral'],

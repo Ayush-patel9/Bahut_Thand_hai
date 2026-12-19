@@ -1,3 +1,5 @@
+import { RevisionDialog, Load } from './drive.jsx';
+import { Dialog, statusNames } from './ui.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -49,19 +51,22 @@ function useWorkspace() {
   const [session, setSession] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
+  const generation=useRef(0);
   async function load() {
+    const current=++generation.current;
+    setSession(null);
     setLoadError(null);
     try {
       const id = currentId();
       if (id) {
         const { workspace } = await request(workspacePath(id));
-        save(id, workspace);
+        if(current===generation.current)save(id, workspace);
       } else {
         const result = await request('/api/workspaces', { mode: 'demo' });
-        save(result.id, result.workspace);
+        if(current===generation.current)save(result.id, result.workspace);
       }
     } catch (error) {
-      setLoadError(error);
+      if(current===generation.current)setLoadError(error);
     }
   }
 
@@ -82,6 +87,7 @@ function useWorkspace() {
   async function refresh(id) {
     const data = await request(workspacePath(id));
     update(id, data.workspace);
+    return data.workspace;
   }
 
   useEffect(() => {
@@ -95,9 +101,11 @@ function useWorkspace() {
     const fetchLatest = () => {
       if (document.visibilityState === 'visible') refresh(session.id).catch(() => {});
     };
+    window.addEventListener("focus",fetchLatest);
     const timer = window.setInterval(fetchLatest, 15_000);
     document.addEventListener('visibilitychange', fetchLatest);
     return () => {
+      window.removeEventListener("focus",fetchLatest);
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', fetchLatest);
     };
@@ -116,12 +124,15 @@ function exportCsv(workspace) {
   const requests = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = [
     ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)',
-      'Received by shelter', 'Returned to collection point', 'Still to account for'],
+      'Received by shelter', 'Returned to collection point', 'Still to account for','Pickup ID','Change ID','Previous pickup ID','Original request ID','Leg','Display status'],
     ...workspace.pickups.map((pickup) => {
       const destination = requests.get(pickup.requestId);
+      const rev=pickup.revision;
+      const back=rev?.leg==='back';
+      const label=pickup.received<pickup.quantity ? pickup.received===0?'None received':'Partly delivered':statusNames[pickup.missed?'missed':pickup.status];
       return [pickup.status === 'open' ? '' : pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name,
-        destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, destination.neededBy,
-        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted];
+        back?"":destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, back?"":destination.neededBy,
+        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted,pickup.id,rev?.changeId,rev?.previousId,rev?.fromRequestId,rev?.leg,label];
     }),
   ];
   const address = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -188,7 +199,7 @@ function App() {
     setDialogError('');
     setRaceResults(null);
     setMenu(false);
-    setModal(value);
+    setModal({planVersion:session.workspace.version,...value});
   }
 
   function close() {
@@ -209,18 +220,35 @@ function App() {
   }
 
   function sendCommand(command) {
-    return request(`${workspacePath(session.id)}/actions`, { ...command, id: crypto.randomUUID() });
+    return request(`${workspacePath(session.id)}/actions`, { id: crypto.randomUUID(), ...command });
   }
 
   async function submit(command, success, inDialog = true) {
+    const payload={id:crypto.randomUUID(),...command};
+    const finish=state=>{
+      update(session.id,state);
+      if(command.type==='revise-run'){
+        go('pickups');
+        open({kind:'handoff',changeId:payload.id});
+      } else if(inDialog) close();
+      setToast({message:success});
+    };
     await act(async () => {
       try {
-        const result = await sendCommand(command);
-        update(session.id, result.workspace);
-        if (inDialog) close();
-        setToast({ message: success });
+        if(command.type==='revise-run' && command.id){
+          const state=await refresh(session.id);
+          if(state.pickups.some(p=>p.revision?.changeId===payload.id))return finish(state);
+        }
+        const result = await sendCommand(payload);
+        finish(result.workspace);
       } catch (error) {
-        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items'].includes(command.type);
+        if(command.type==='revise-run' && (!error.status || error.status>=500)){
+          const state=await refresh(session.id).catch(()=>null);
+          if(state?.pickups.some(p=>p.revision?.changeId===payload.id))return finish(state);
+          open({kind:'retry',payload});
+          return;
+        }
+        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request'].includes(command.type);
         if (error.status === 409) await refresh(session.id).catch(() => {});
         if (stalePickup) close();
         if (inDialog && !stalePickup) setDialogError(error.message);
@@ -287,6 +315,17 @@ function App() {
   }, [menu]);
 
   const workspace = session?.workspace;
+  useEffect(()=>{
+    setModal(null);
+    setToast(null);
+    setPage('overview');
+  },[session?.id]);
+  useEffect(()=>{
+    if(modal?.kind==='revise' && workspace && modal.planVersion!==workspace.version){
+      close();
+      setToast({message:'Plan changed. Reopen the pickup to review the new quantities.',error:true});
+    }
+  },[workspace,modal]);
   const workspaceTitle = pages.find((item) => item.id === page).title;
   return (
     <>
@@ -303,7 +342,8 @@ function App() {
           </div>
           {workspace && <div className="top-actions">
             {workspace.mode === 'demo' && <span className="demo-badge"><i /> Demo data</span>}
-            <Button className="share-button" icon={Link2} onClick={() => open({ kind: 'workspace' })}>Share</Button>
+            <Button aria-label="Refresh workspace" onClick={()=>refresh(session.id).catch(e=>setToast({message:e.message,error:true}))}>↻</Button>
+            <Button className="share-button"  icon={Link2} onClick={() => open({ kind: 'workspace' })}>Share</Button>
             <div className="new-menu" ref={menuRef}>
               <Button icon={Plus} variant="primary" aria-expanded={menu} onClick={() => setMenu(!menu)}>New entry<ChevronDown size={14} aria-hidden="true" /></Button>
               {menu && <div className="dropdown">
@@ -332,11 +372,20 @@ function App() {
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
         </main>
       </div>
-      {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog url={window.location.href} onClose={close} create={create} busy={busy} error={dialogError} />}
+      {workspace && modal?.kind==='revise' && modal.planVersion===workspace.version && <RevisionDialog {...{modal,workspace,submit,busy}} onClose={close} error={dialogError}/>}
+      {workspace && modal?.kind==='retry' && <Dialog title="Delivery status uncertain" onClose={close} busy={busy}>
+        <p>Check the saved delivery before retrying the same change.</p>
+        <Button disabled={busy} onClick={()=>submit(modal.payload,'Delivery reconciled.')}>Check and retry</Button>
+      </Dialog>}
+      {workspace && modal?.kind==='handoff' && <Dialog title="Delivery changed" onClose={close}>
+        <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===modal.changeId)} copy/>
+        <Button variant="primary" onClick={close}>View pickups</Button>
+      </Dialog>}
       {toast && <Toast {...toast} onClose={() => setToast(null)} />}
     </>
   );

@@ -3,8 +3,8 @@ import { ArrowRight, Check, ChevronDown, CircleAlert, Clock3, HeartHandshake, La
 
 export const itemIcons = { Blankets: Layers3, Jackets: Shirt, Sweaters: Shirt, 'Winter kits': Package };
 export const itemColors = { Blankets: 'purple', Jackets: 'peach', Sweaters: 'mint', 'Winter kits': 'blue' };
-export const statusNames = { claimed: 'Claimed', missed: 'Pickup missed', open: 'Needs a volunteer', in_transit: 'On the way', delivered: 'Delivered', released: 'Released' };
-export const statusColors = { claimed: 'purple', missed: 'red', open: 'peach', in_transit: 'peach', delivered: 'mint', released: 'neutral' };
+export const statusNames = { return_due:'Return due', returned_to_source:'Returned to source', claimed: 'Claimed', missed: 'Pickup missed', open: 'Needs a volunteer', in_transit: 'On the way', delivered: 'Delivered', released: 'Released' };
+export const statusColors = { return_due:'peach', returned_to_source:'mint', claimed: 'purple', missed: 'red', open: 'peach', in_transit: 'peach', delivered: 'mint', released: 'neutral' };
 
 export function IconBox({ icon: Icon, tone = 'purple', size = 19, className = '' }) {
   return <span className={`icon-box tone-${tone} ${className}`}><Icon size={size} strokeWidth={1.8} aria-hidden="true" /></span>;
