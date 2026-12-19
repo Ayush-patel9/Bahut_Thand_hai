@@ -32,7 +32,7 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
   const at = (minutes) => new Date(Date.parse(now) - minutes * 60_000).toISOString();
   const workspace = {
     mode, version: 1, updatedAt: now,
-    stock: [], requests: [], pickups: [], activity: [], applied: [],
+    stock: [], requests: [], pickups: [], incidents: [], activity: [], applied: [],
   };
   if (mode === 'empty') return workspace;
 
@@ -99,6 +99,47 @@ function counts(workspace) {
     }
   }
   return { stockUsed, requestUsed, delivered };
+}
+
+export const INCIDENT_KINDS = ['lost', 'damaged', 'rejected', 'missing'];
+export const CONDITIONS = ['Usable', 'Damaged', 'Wrong size', 'Other'];
+const MAX_INCIDENTS = 40;
+const MAX_RECEIPT_CHANGES = 12;
+const MAX_INCIDENT_EVENTS = 8;
+
+// Units of a recorded delivery or return leg that are not yet received, physically returned
+// or written off. Open incident reports claim a share of these units but never create new ones.
+export function unaccountedOf(pickup) {
+  const settled = (pickup.returned ?? 0) + (pickup.writtenOff ?? 0);
+  if (pickup.status === 'return_due') return Math.max(0, pickup.quantity - settled);
+  if (pickup.status === 'delivered') return Math.max(0, pickup.quantity - (pickup.received ?? pickup.quantity) - settled);
+  return 0;
+}
+
+function disputedUnits(workspace) {
+  const units = new Map();
+  for (const incident of workspace.incidents ?? []) {
+    if (incident.status !== 'resolved') units.set(incident.pickupId, (units.get(incident.pickupId) ?? 0) + incident.quantity);
+  }
+  return units;
+}
+
+const openUnits = (workspace, pickupId, exceptId) => (workspace.incidents ?? [])
+  .filter((incident) => incident.pickupId === pickupId && incident.status !== 'resolved' && incident.id !== exceptId)
+  .reduce((sum, incident) => sum + incident.quantity, 0);
+
+export const receiptCondition = (pickup) =>
+  pickup.receiptHistory?.at(-1)?.after.condition ?? pickup.receipt?.condition ?? 'Usable';
+
+// Stock and demand around one pickup, recomputed from the ledger so every resolution can show its effect.
+function position(workspace, stockId, requestId) {
+  const { stockUsed, requestUsed } = counts(workspace);
+  const stock = workspace.stock.find((entry) => entry.id === stockId);
+  const request = workspace.requests.find((entry) => entry.id === requestId);
+  return {
+    stock: { id: stock.id, name: stock.name, available: stock.quantity - (stockUsed.get(stock.id) ?? 0) },
+    request: { id: request.id, name: request.name, remaining: Math.max(0, request.quantity - (requestUsed.get(request.id) ?? 0)) },
+  };
 }
 
 function missedPickup(pickup, now) {
@@ -185,16 +226,26 @@ function planMatches(stock, requests, now) {
 
 export function workspaceView(workspace, storage, now = new Date().toISOString()) {
   const { stockUsed, requestUsed, delivered } = counts(workspace);
+  const disputed = disputedUnits(workspace);
   const pickups = workspace.pickups.map((entry) => ({
     ...entry, missed: missedPickup(entry, now),
-    unaccounted: entry.status === 'return_due' ? entry.quantity - entry.returned : entry.status === 'delivered' ? entry.quantity - (entry.received ?? entry.quantity) - (entry.returned ?? 0) : 0,
+    unaccounted: unaccountedOf(entry), disputed: disputed.get(entry.id) ?? 0,
+    receiptRevision: entry.receiptHistory?.length ?? 0,
+    ...(entry.status === 'delivered' && { receiptCondition: receiptCondition(entry) }),
   }));
+  const missing = new Map();
+  const writtenOff = new Map();
+  for (const pickup of pickups) {
+    missing.set(pickup.stockId, (missing.get(pickup.stockId) ?? 0) + pickup.unaccounted);
+    writtenOff.set(pickup.stockId, (writtenOff.get(pickup.stockId) ?? 0) + (pickup.writtenOff ?? 0));
+  }
   const pickupsByRequest = new Map();
   for (const pickup of pickups) {
     if (!pickupsByRequest.has(pickup.requestId)) pickupsByRequest.set(pickup.requestId, []);
     pickupsByRequest.get(pickup.requestId).push(pickup);
   }
-  const stock = workspace.stock.map((entry) => ({ ...entry, available: entry.quantity - (stockUsed.get(entry.id) ?? 0) }));
+  const stock = workspace.stock.map((entry) => ({ ...entry, available: entry.quantity - (stockUsed.get(entry.id) ?? 0),
+    unaccounted: missing.get(entry.id) ?? 0, writtenOff: writtenOff.get(entry.id) ?? 0 }));
   const deadlineOrder = (request) => request.neededBy ? Number(request.neededBy <= now) : 2;
   const requests = workspace.requests.map((entry) => {
     const fulfilled = delivered.get(entry.id) ?? 0;
@@ -234,7 +285,8 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
 
   return {
     mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
-    checkedAt: now, pledges:workspace.pledges??[], stock, requests, matches, pickups, activity: workspace.activity,
+    checkedAt: now, pledges:workspace.pledges??[], stock, requests, matches, pickups, incidents: workspace.incidents ?? [],
+    activity: workspace.activity,
   };
 }
 
@@ -243,6 +295,12 @@ function cleanText(value, label, max = 80) {
     throw new DomainError(`${label} must be between 1 and ${max} characters.`);
   }
   return value.trim();
+}
+
+function reasonText(value, label) {
+  const text = cleanText(value, label, 160);
+  if (text.length < 3) throw new DomainError(`${label} must be between 3 and 160 characters.`);
+  return text;
 }
 
 function choice(value, options, label) {
@@ -516,14 +574,19 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const totalReturned = quantity(command.totalReturned, 1);
       const alreadyReturned = pickup.returned ?? 0;
       if (totalReturned === alreadyReturned) return workspace;
-      if (totalReturned < alreadyReturned || totalReturned > pickup.quantity - (pickup.received ?? 0)) {
+      const writtenOff = pickup.writtenOff ?? 0;
+      const reported = openUnits(next, pickup.id);
+      if (totalReturned < alreadyReturned || totalReturned > pickup.quantity - (pickup.received ?? 0) - writtenOff) {
         throw new DomainError('The return total has changed or is too high. Check the current pickup.', 409);
+      }
+      if (totalReturned > pickup.quantity - (pickup.received ?? 0) - writtenOff - reported) {
+        throw new DomainError('Some of these items are in an open incident report. Resolve the report to record their return.', 409);
       }
       const source = findRow(next.stock, pickup.stockId, 'Collection point stock');
       pickup.returned = totalReturned;
       if (back) {
         pickup.updatedAt = now;
-        if (totalReturned === pickup.quantity) pickup.status = 'returned_to_source';
+        if (totalReturned + writtenOff === pickup.quantity) pickup.status = 'returned_to_source';
       }
       message = `${source.name} received ${totalReturned - alreadyReturned} returned ${source.item.toLowerCase()}.`;
       break;
@@ -546,17 +609,149 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       message = `${pickup.volunteer} ${transition.verb} ${pickup.quantity} ${request.item.toLowerCase()} ${transition.prep} ${request.name}.`;
       break;
     }
+    case 'correct-receipt': {
+      const pickup = findRow(next.pickups, command.targetId, 'Pickup');
+      if (pickup.status !== 'delivered') throw new DomainError('Only a recorded delivery can be corrected.', 409);
+      const history = pickup.receiptHistory ??= [];
+      if (!Number.isInteger(command.expectedRevision) || command.expectedRevision < 0) {
+        throw new DomainError('Reload the receipt before correcting it.');
+      }
+      if (command.expectedRevision !== history.length) {
+        throw new DomainError('This receipt was changed by someone else. Review its latest history and try again.', 409);
+      }
+      if (history.length >= MAX_RECEIPT_CHANGES) throw new DomainError('This receipt has reached its correction limit.', 409);
+      const reason = reasonText(command.reason, 'Reason for the correction');
+      const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      const before = { received: pickup.received ?? pickup.quantity, condition: receiptCondition(pickup) };
+      const after = {
+        received: Object.hasOwn(command, 'received') ? quantity(command.received, 0) : before.received,
+        condition: Object.hasOwn(command, 'condition') ? choice(command.condition, CONDITIONS, 'Condition') : before.condition,
+      };
+      if (after.received === before.received && after.condition === before.condition) {
+        throw new DomainError('Change the received quantity or the inspection result.');
+      }
+      if (after.received > pickup.quantity) throw new DomainError(`Enter a number from 0 to ${pickup.quantity}.`);
+      const held = (pickup.returned ?? 0) + (pickup.writtenOff ?? 0) + openUnits(next, pickup.id);
+      if (after.received + held > pickup.quantity) {
+        throw new DomainError('Returned, written-off or reported items already account for part of this pickup. Resolve them first.', 409);
+      }
+      if (after.received > before.received &&
+          (metrics.requestUsed.get(request.id) ?? 0) - before.received + after.received > request.quantity) {
+        throw new DomainError('The shelter’s request is already covered. Raise the request total before increasing this receipt.', 409);
+      }
+      const impact = position(next, pickup.stockId, pickup.requestId);
+      pickup.received = after.received;
+      history.push({ id: command.id, kind: 'correction', at: now, actor: command.actor || 'demo', role: command.role || 'demo', reason, before, after });
+      message = `${command.role === 'coordinator' ? 'A coordinator' : 'Someone'} corrected the receipt for #${pickup.id.slice(0, 8)} to ${after.received} of ${pickup.quantity} ${request.item.toLowerCase()} received.`;
+      impact.after = position(next, pickup.stockId, pickup.requestId);
+      history.at(-1).impact = { stock: impact.stock.available, request: impact.request.remaining,
+        stockAfter: impact.after.stock.available, requestAfter: impact.after.request.remaining };
+      break;
+    }
+    case 'report-incident': {
+      const pickup = findRow(next.pickups, command.targetId, 'Pickup');
+      if (!['delivered', 'return_due'].includes(pickup.status)) {
+        throw new DomainError('Reports can be filed once a delivery is recorded or a return is due.', 409);
+      }
+      const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      const incidents = next.incidents ??= [];
+      if (incidents.length >= MAX_INCIDENTS) throw new DomainError('This workspace holds up to 40 incident reports. Resolve and archive older ones first.', 409);
+      const kind = choice(command.kind, INCIDENT_KINDS, 'Report type');
+      const units = quantity(command.quantity);
+      const note = cleanText(command.note, 'Description', 160);
+      const reportable = unaccountedOf(pickup) - openUnits(next, pickup.id);
+      if (units > reportable) {
+        throw new DomainError(reportable
+          ? `Only ${reportable} ${reportable === 1 ? 'item is' : 'items are'} unreported on this pickup.`
+          : 'Every unreceived item on this pickup is already reported or accounted for.', 409);
+      }
+      incidents.unshift({
+        id: command.id, pickupId: pickup.id, requestId: pickup.requestId, stockId: pickup.stockId, item: request.item,
+        kind, quantity: units, status: 'reported', note,
+        reportedBy: { actor: command.actor || 'demo', role: command.role || 'demo' }, reportedAt: now, updatedAt: now,
+        events: [{ id: command.id, type: 'reported', at: now, actor: command.actor || 'demo', role: command.role || 'demo', note }],
+      });
+      message = `${units} ${request.item.toLowerCase()} reported ${kind} on #${pickup.id.slice(0, 8)} for ${request.name}.`;
+      break;
+    }
+    case 'update-incident': {
+      const incident = findRow(next.incidents ?? [], command.targetId, 'Incident report');
+      if (command.expectedStatus !== incident.status) throw new DomainError('This report changed. Refresh and review its latest status.', 409);
+      if (incident.status !== 'reported' || command.status !== 'investigating') {
+        throw new DomainError('A new report can be moved to investigating once.', 409);
+      }
+      const note = command.note ? cleanText(command.note, 'Note', 160) : undefined;
+      incident.status = 'investigating';
+      incident.updatedAt = now;
+      incident.events.push({ id: command.id, type: 'investigating', at: now, actor: command.actor || 'demo', role: command.role || 'demo', ...(note && { note }) });
+      message = `Investigating the ${incident.kind} report on #${incident.pickupId.slice(0, 8)}.`;
+      break;
+    }
+    case 'resolve-incident': {
+      const incident = findRow(next.incidents ?? [], command.targetId, 'Incident report');
+      if (incident.status === 'resolved') throw new DomainError('This report is already resolved.', 409);
+      if (command.expectedStatus !== incident.status) throw new DomainError('This report changed. Refresh and review its latest status.', 409);
+      if (incident.events.length >= MAX_INCIDENT_EVENTS) throw new DomainError('This report has reached its history limit.', 409);
+      const pickup = findRow(next.pickups, incident.pickupId, 'Pickup');
+      const outcome = Object.fromEntries(['returned', 'received', 'writtenOff', 'stillMissing'].map((key) => [key, quantity(command[key] ?? 0, 0)]));
+      const note = reasonText(command.note, 'Resolution note');
+      if (outcome.returned + outcome.received + outcome.writtenOff + outcome.stillMissing !== incident.quantity) {
+        throw new DomainError(`Account for all ${incident.quantity} reported ${incident.quantity === 1 ? 'item' : 'items'} exactly once.`);
+      }
+      if (outcome.returned > 0 && command.physicallyReturned !== true) {
+        throw new DomainError('Confirm that the returned items are physically back at the collection point.');
+      }
+      if (outcome.received > 0 && (command.shelterConfirmed !== true || pickup.status !== 'delivered')) {
+        throw new DomainError('Received items need the shelter’s confirmation on a recorded delivery.');
+      }
+      if (unaccountedOf(pickup) < incident.quantity) throw new DomainError('The pickup changed. Review it before resolving.', 409);
+      const request = findRow(next.requests, pickup.requestId, 'Shelter request');
+      if (outcome.received > 0 && (metrics.requestUsed.get(request.id) ?? 0) + outcome.received > request.quantity) {
+        throw new DomainError('The shelter’s request is already covered. Raise the request total first.', 409);
+      }
+      const before = position(next, pickup.stockId, pickup.requestId);
+      const receivedBefore = pickup.received ?? pickup.quantity;
+      pickup.returned = (pickup.returned ?? 0) + outcome.returned;
+      pickup.writtenOff = (pickup.writtenOff ?? 0) + outcome.writtenOff;
+      if (!pickup.writtenOff) delete pickup.writtenOff;
+      if (outcome.received > 0) {
+        pickup.received = receivedBefore + outcome.received;
+        const history = pickup.receiptHistory ??= [];
+        if (history.length < MAX_RECEIPT_CHANGES) {
+          const condition = receiptCondition(pickup);
+          history.push({ id: command.id, kind: 'incident', incidentId: incident.id, at: now, actor: command.actor || 'demo', role: command.role || 'demo',
+            reason: note, before: { received: receivedBefore, condition }, after: { received: pickup.received, condition } });
+        }
+      }
+      if (pickup.status === 'return_due' && unaccountedOf(pickup) === 0) {
+        pickup.status = 'returned_to_source';
+        pickup.updatedAt = now;
+      }
+      const after = position(next, pickup.stockId, pickup.requestId);
+      incident.status = 'resolved';
+      incident.updatedAt = now;
+      incident.resolution = { at: now, actor: command.actor || 'demo', role: command.role || 'demo', note, ...outcome,
+        impact: { stock: { id: before.stock.id, name: before.stock.name, before: before.stock.available, after: after.stock.available },
+          request: { id: before.request.id, name: before.request.name, before: before.request.remaining, after: after.request.remaining } } };
+      incident.events.push({ id: command.id, type: 'resolved', at: now, actor: command.actor || 'demo', role: command.role || 'demo', note });
+      const parts = [[outcome.returned, 'returned to stock'], [outcome.received, 'confirmed received'], [outcome.writtenOff, 'written off'], [outcome.stillMissing, 'still missing']]
+        .filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}`);
+      message = `Resolved the ${incident.kind} report on #${pickup.id.slice(0, 8)}: ${parts.join(', ')}.`;
+      break;
+    }
     default:
       throw new DomainError('That action is unavailable.');
   }
 
+  const linked = workspace.pickups.find(p => p.id === command.targetId) ??
+    workspace.pickups.find(p => p.id === workspace.incidents?.find(i => i.id === command.targetId)?.pickupId);
   next.version += 1;
   next.updatedAt = now;
   next.applied = [command.id, ...next.applied];
   next.activity = [{ id: command.id, kind: command.type, message, at: now,
-    requestId: command.requestId || workspace.pickups.find(p=>p.id===command.targetId)?.requestId || null,
+    requestId: command.requestId || linked?.requestId || null,
     actor: command.actor || 'demo', role: command.role || 'demo', target: command.targetId || command.id,
-    stockId: command.stockId || workspace.pickups.find(p=>p.id===command.targetId)?.stockId || null }, ...next.activity];
+    stockId: command.stockId || linked?.stockId || null }, ...next.activity];
   return next;
 }
 
@@ -632,7 +827,7 @@ function reviseRun(next, command, now, extraIds) {
 }
 
 function checkId(workspace,id) {
-  if ([...workspace.stock,...workspace.requests,...workspace.pickups].some(row => row.id === id || row.revision?.previousId === id)) {
+  if ([...workspace.stock,...workspace.requests,...workspace.pickups,...(workspace.incidents ?? [])].some(row => row.id === id || row.revision?.previousId === id)) {
     throw new DomainError('Record ID already used. Refresh and retry.',409);
   }
 }

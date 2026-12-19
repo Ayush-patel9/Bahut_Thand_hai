@@ -15,6 +15,11 @@ export function identify(state, authorization) {
 export function present(state, storage, member) {
   const view=workspaceView(state,storage);
   for(const p of view.pickups) if(member.role!=='volunteer' || p.owner!==member.actor) delete p.handoff;
+  // Incident reports can describe lost or damaged goods, so each role sees only the reports it may act on.
+  const owners=new Map(view.pickups.map(p=>[p.id,p.owner]));
+  view.incidents=view.incidents.filter(i=>['coordinator','demo'].includes(member.role) ||
+    (member.role==='shelter' && i.requestId===member.scope) ||
+    (member.role==='volunteer' && (i.reportedBy.actor===member.actor || owners.get(i.pickupId)===member.actor)));
   return {...view, member};
 }
 
@@ -25,11 +30,13 @@ export function authorize(state, member, cmd) {
   if (role === 'demo' && cmd.type !== 'invite') return;
   const allowed =
     (role === 'coordinator' && ['pledge','receive-pledge','cancel-pledge','invite','add-request','edit-request','add-stock','edit-stock',
-      'return-items','revise-run','decline-plan','free-items','reopen','release'].includes(cmd.type)) ||
+      'return-items','revise-run','decline-plan','free-items','reopen','release',
+      'correct-receipt','report-incident','update-incident','resolve-incident'].includes(cmd.type)) ||
     (role === 'shelter' && ((cmd.type === 'edit-request' && scope === cmd.targetId) ||
-      (cmd.type === 'deliver' && scope === p?.requestId))) ||
+      (cmd.type === 'deliver' && scope === p?.requestId) ||
+      (cmd.type === 'report-incident' && scope === p?.requestId && p?.status === 'delivered'))) ||
     (role === 'volunteer' && (['claim','claim-reopened'].includes(cmd.type) ||
-      (p?.owner === actor && ['collect','release','accept-plan','decline-plan'].includes(cmd.type))));
+      (p?.owner === actor && ['collect','release','accept-plan','decline-plan','report-incident'].includes(cmd.type))));
   if (!allowed) throw new DomainError('Your invite does not allow this action.',403);
   if (['claim','claim-reopened','collect','edit-request','edit-stock','deliver'].includes(cmd.type)
       && cmd.planVersion !== state.version && !state.applied.includes(cmd.id))

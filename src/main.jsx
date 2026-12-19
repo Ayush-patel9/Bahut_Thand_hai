@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowUpRight, Building2, ChevronDown, ChevronRight, ClipboardList, Database, Heart, History,
-  LayoutGrid, Link2, Menu, Package, Plus, Snowflake, Truck, X,
+  LayoutGrid, Link2, Menu, Package, Plus, ShieldAlert, Snowflake, Truck, X,
 } from 'lucide-react';
 import '@fontsource-variable/manrope';
 import './styles.css';
 import { Activity, Dashboard, Registry } from './views.jsx';
+import { CorrectionDialog, Incidents, ReportDialog, ResolveDialog } from './Incidents.jsx';
 import { Offer,ClaimDialog, EntryDialog, HandoffDialog, RaceDialog, WorkspaceDialog } from './modals.jsx';
 import { Button, ErrorMessage, IconBox, Toast } from './ui.jsx';
 
@@ -19,6 +20,7 @@ const pages = [
   { id: 'stock', title: 'Collection points', icon: Package },
   { id: 'requests', title: 'Shelter requests', icon: Building2 },
   { id: 'pickups', title: 'Pickups', icon: Truck },
+  { id: 'incidents', title: 'Incidents', icon: ShieldAlert },
   { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
   { id: 'activity', title: 'Activity', icon: History },
 ];
@@ -151,7 +153,7 @@ function exportCsv(workspace) {
   const requests = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const rows = [
     ['Volunteer', 'Item', 'Quantity', 'Collection point', 'Shelter', 'Status', 'Updated at (UTC)', 'Pick up by (UTC)', 'Needed by (UTC)',
-      'Received by shelter', 'Returned to collection point', 'Still to account for','Pickup ID','Change ID','Previous pickup ID','Original request ID','Leg','Display status','Jacket size','Receipt ID','Confirmed by shelter','Estimated arrival','Root pickup','Inspection result'],
+      'Received by shelter', 'Returned to collection point', 'Still to account for','Pickup ID','Change ID','Previous pickup ID','Original request ID','Leg','Display status','Jacket size','Receipt ID','Confirmed by shelter','Estimated arrival','Root pickup','Inspection result','Original received','Receipt corrections','Written off','Under incident review'],
     ...workspace.pickups.map((pickup) => {
       const destination = requests.get(pickup.requestId);
       const rev=pickup.revision;
@@ -159,7 +161,9 @@ function exportCsv(workspace) {
       const label=pickup.received<pickup.quantity ? pickup.received===0?'None received':'Partly delivered':statusNames[pickup.missed?'missed':pickup.status];
       return [pickup.status === 'open' ? '' : pickup.volunteer, destination.item, pickup.quantity, stock.get(pickup.stockId).name,
         back?"":destination.name, pickup.status, pickup.updatedAt, pickup.pickupBy, back?"":destination.neededBy,
-        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted,pickup.id,rev?.changeId,rev?.previousId,rev?.fromRequestId,rev?.leg,label,destination.size,pickup.receipt?.id,pickup.receipt?.verified,pickup.eta,rev?.rootId || pickup.id,pickup.receipt?.condition];
+        pickup.status === 'delivered' ? pickup.received ?? pickup.quantity : '', pickup.returned ?? 0, pickup.unaccounted,pickup.id,rev?.changeId,rev?.previousId,rev?.fromRequestId,rev?.leg,label,destination.size,pickup.receipt?.id,pickup.receipt?.verified,pickup.eta,rev?.rootId || pickup.id,pickup.receipt?.condition,
+        pickup.status === 'delivered' ? pickup.receiptHistory?.[0]?.before.received ?? pickup.received ?? pickup.quantity : '',
+        pickup.receiptRevision,pickup.writtenOff ?? 0,pickup.disputed];
     }),
   ];
   const address = URL.createObjectURL(new Blob(['\uFEFF', rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
@@ -299,7 +303,8 @@ function App() {
           open({kind:'retry',payload,original:modal?.original??modal,success});
           return;
         }
-        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request','edit-stock'].includes(command.type);
+        const stalePickup = error.status === 409 && ['claim', 'claim-reopened', 'deliver', 'return-items','revise-run','edit-request','edit-stock',
+          'correct-receipt','report-incident','update-incident','resolve-incident'].includes(command.type);
         if (error.status === 409) {
           const fresh=await refresh(session.id).catch(()=>null);
           if(fresh && ['claim','claim-reopened'].includes(command.type)){
@@ -440,12 +445,18 @@ function App() {
           )}
           <Alerts workspace={workspace} id={session?.id}/>
           {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
+          {workspace && page === 'incidents' && <Incidents workspace={workspace} open={open} busy={busy}
+            investigate={(incident) => submit({ type: 'update-incident', targetId: incident.id, expectedStatus: incident.status, status: 'investigating' },
+              'Report moved to investigating.', false)} />}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
         </main>
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog privateDrive={workspace.member.role!=='demo'} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'correct' && <CorrectionDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'report' && <ReportDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && modal?.kind === 'resolve' && <ResolveDialog workspace={workspace} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog workspace={workspace} invite={async(inviteRole,scope)=>{
         const key=crypto.randomUUID();

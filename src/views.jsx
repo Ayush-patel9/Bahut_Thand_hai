@@ -1,5 +1,6 @@
 import {DriverCode} from './Verify.jsx';
 import {Gap} from './Gap.jsx';
+import { ReceiptHistory } from './Incidents.jsx';
 import { Load, Needs } from './drive.jsx';
 import { useState } from 'react';
 import {
@@ -24,6 +25,7 @@ export function Dashboard({ workspace, go, open }) {
   const missed = pickups.filter((entry) => entry.missed).length;
   const reopened = pickups.filter((entry) => entry.status === 'open').length;
   const unaccounted = pickups.reduce((total, entry) => total + entry.unaccounted, 0);
+  const openIncidents = (workspace.incidents ?? []).filter((entry) => entry.status !== 'resolved');
   const delivered = requests.reduce((total, entry) => total + entry.delivered, 0);
   const unclaimed = openRequests.reduce((total, entry) => total + entry.remaining, 0);
   const points = new Set(stock.map((entry) => JSON.stringify([entry.name, entry.area]))).size;
@@ -61,6 +63,12 @@ export function Dashboard({ workspace, go, open }) {
           {reopened > 0 && <strong>{reopened} {reopened === 1 ? 'pickup needs a volunteer' : 'pickups need volunteers'}</strong>}
         </p>
         <TextButton onClick={() => go('pickups')}>View pickups</TextButton>
+      </section>}
+      {openIncidents.length > 0 && <section className="pickup-alert" aria-label="Open incident reports">
+        <IconBox icon={CircleAlert} tone="peach" />
+        <p><strong>{openIncidents.length} open incident {openIncidents.length === 1 ? 'report' : 'reports'}</strong>
+          <span aria-hidden="true"> · </span>{openIncidents.reduce((sum, entry) => sum + entry.quantity, 0)} items under review</p>
+        <TextButton onClick={() => go('incidents')}>View incidents</TextButton>
       </section>}
       {unaccounted > 0 && <section className="pickup-alert" aria-label="Items still to account for">
         <IconBox icon={Package} tone="peach" />
@@ -301,6 +309,9 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
         {entry.handoff && <DriverCode code={entry.handoff}/>}
         {entry.receipt?.verified && <span>Shelter confirmed · {entry.receipt.id.slice(0,8)}</span>}
         {entry.unaccounted > 0 && <span className="time-overdue">{entry.unaccounted} still to account for</span>}
+        {entry.disputed > 0 && <span>{entry.disputed} under review in an incident report</span>}
+        {entry.writtenOff > 0 && <span>{entry.writtenOff} written off</span>}
+        {entry.receiptRevision > 0 && <details className="incident-history"><summary>Receipt corrected {entry.receiptRevision === 1 ? 'once' : entry.receiptRevision + ' times'}</summary><ReceiptHistory pickup={entry} /></details>}
       </div>
       <Pill tone={short ? 'peach' : statusColors[status]} dot>
         {short ? entry.received === 0 ? 'None received' : 'Partly delivered' : statusNames[status]}
@@ -321,7 +332,10 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
         {entry.proposal && (driver || manage) && <Button disabled={busy} onClick={()=>perform('decline-plan',entry)}>Withdraw proposal</Button>}
         {entry.status==='in_transit' && manage && !entry.proposal && (isDemo || entry.surplus>0) && <Button disabled={busy} onClick={()=>open({kind:'revise',pickup:entry,total:entry.surplus?request.quantity:undefined})}>Change delivery</Button>}
         {receiver && !entry.proposal && entry.status === 'in_transit' && <Button icon={Check} disabled={busy} onClick={() => open({ kind: 'delivery', match, pickup: entry })}>{isDemo?'Record delivery':'Confirm receipt'}</Button>}
-        {manage && entry.unaccounted > 0 && <Button disabled={busy} onClick={() => open({ kind: 'return', match, pickup: entry })}>Record return</Button>}
+        {manage && entry.unaccounted - entry.disputed > 0 && <Button disabled={busy} onClick={() => open({ kind: 'return', match, pickup: entry })}>Record return</Button>}
+        {manage && entry.status === 'delivered' && <Button disabled={busy} onClick={() => open({ kind: 'correct', match, pickup: entry })}>Correct receipt</Button>}
+        {(manage || (entry.status === 'delivered' ? receiver : driver)) && entry.unaccounted - entry.disputed > 0 &&
+          <Button disabled={busy} onClick={() => open({ kind: 'report', match, pickup: entry })}>Report a problem</Button>}
         {(entry.status === 'released' || entry.status === 'delivered') && <Timestamp at={entry.updatedAt} />}
       </div>
     </div></li>
@@ -332,6 +346,8 @@ const activityIcons = {
   'revise-run':[Truck,'purple'],
   'add-stock': [Package, 'purple'], 'edit-stock': [Pencil, 'purple'],
   'add-request': [Building2, 'peach'], 'edit-request': [ClipboardList, 'peach'],
+  'correct-receipt': [Pencil, 'peach'], 'report-incident': [CircleAlert, 'peach'], 'update-incident': [Search, 'purple'],
+  'resolve-incident': [CircleCheck, 'mint'],
   claim: [HeartHandshake, 'purple'], collect: [Truck, 'blue'], deliver: [Check, 'mint'], release: [RefreshCw, 'neutral'],
   reopen: [RefreshCw, 'peach'], 'claim-reopened': [HeartHandshake, 'purple'], 'free-items': [Package, 'neutral'],
   'return-items': [Package, 'mint'],

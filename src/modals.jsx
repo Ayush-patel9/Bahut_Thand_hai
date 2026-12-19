@@ -89,7 +89,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
   );
 }
 
-function MatchSummary({ match }) {
+export function MatchSummary({ match }) {
   return (
     <div className="match-summary">
       <ItemIcon item={match.request.item} />
@@ -142,7 +142,7 @@ export function HandoffDialog({ privateDrive,modal, onClose, submit, busy, error
   const { pickup, match } = modal;
   const isReturn = modal.kind === 'return';
   const returned = pickup.returned ?? 0;
-  const maximum = isReturn ? returned + pickup.unaccounted : pickup.quantity;
+  const maximum = isReturn ? returned + pickup.unaccounted - (pickup.disputed ?? 0) : pickup.quantity;
   return (
     <Dialog title={isReturn ? 'Record returned items' : 'Record delivery'} onClose={onClose} busy={busy}>
       <MatchSummary match={match} />
@@ -161,7 +161,7 @@ export function HandoffDialog({ privateDrive,modal, onClose, submit, busy, error
          {!isReturn && <label>Inspection result<Select name="condition">{['Usable','Damaged','Wrong size','Other'].map(c=><option key={c}>{c}</option>)}</Select></label>}
         <label className="confirm"><input type="checkbox" required/>I checked the handoff location and counted the usable items.</label>
         <p className="form-hint" id="handoff-hint">{isReturn
-          ? `${returned} already recorded. Include these when entering the total returned so far.`
+          ? `${returned} already recorded. Include these when entering the total returned so far. Items in an open incident report are resolved from Incidents.`
           : 'If fewer items arrived, the shelter’s remaining need goes back into the plan. Items become available again when their return is recorded.'}</p>
         <ErrorMessage message={error} />
         <div className="dialog-actions"><Button onClick={onClose} disabled={busy}>Cancel</Button>

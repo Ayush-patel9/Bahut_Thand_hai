@@ -13,7 +13,7 @@
     "test": "node --test",
     "package:aws": "npm run build && node scripts/package-aws.mjs",
     "db:init": "node scripts/create-table.mjs",
-    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs"
+    "test:browser": "node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.0.0",

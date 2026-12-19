@@ -362,3 +362,22 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .need-list button[aria-expanded=true] {background:#523186;color:white}
 .need-detail {padding:8px 4px 14px;font-size:13px}
 @media(max-width:800px){.map-grid{grid-template-columns:minmax(0,1fr)}.need-map.leaflet-container{height:270px}}
+
+/* Receipt corrections and incident reports */
+.receipt-history, .incident-history ol { display:grid; gap:6px; margin:0 0 12px; padding:0; list-style:none; font-size:12px; line-height:1.5; }
+.receipt-history li, .incident-history li { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:8px 10px; border:1px solid #e9e0f5; border-radius:9px; background:#faf8fd; color:var(--ink); overflow-wrap:anywhere; }
+.receipt-history li strong, .incident-history li strong { color:var(--purple-dark); }
+.receipt-history time, .incident-history time { display:inline-flex; align-items:center; gap:5px; font-size:10px; color:var(--muted); white-space:nowrap; }
+.incident-history { font-size:11px; color:var(--muted); }
+.incident-history summary { cursor:pointer; width:fit-content; padding:3px 0; font-weight:750; color:var(--purple-dark); }
+.incident-history summary:focus-visible { outline:2px solid #8054ca; outline-offset:3px; border-radius:4px; }
+.incident-history ol { margin:6px 0 0; }
+.incident-summary { margin:0 0 12px; color:var(--muted); }
+.segmented { display:flex; flex-wrap:wrap; gap:4px; }
+.segmented button { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:5px 11px; border:1px solid #e9e1ef; border-radius:999px; background:#fff; color:#4d3b60; font-size:12px; font-weight:780; }
+.segmented button span { min-width:18px; padding:1px 5px; border-radius:999px; background:#f1ecf8; font-size:10px; text-align:center; }
+.segmented button.segment-on { background:var(--purple); border-color:var(--purple); color:#fff; }
+.segmented button.segment-on span { background:#ffffff2e; color:#fff; }
+.segmented button:focus-visible { outline:2px solid #8054ca; outline-offset:2px; }
+.incident-row .record-main > span { line-height:1.45; }
+@media(max-width:560px){ .records-toolbar { flex-wrap:wrap; } .segmented { width:100%; } }

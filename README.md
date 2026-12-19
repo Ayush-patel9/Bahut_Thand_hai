@@ -34,6 +34,12 @@ Start a fresh demo. Open the same link in a second browser profile and keep **Pi
 
 The other action counts separate stock ready for assignment, missed or reopened pickups and outstanding returns. A pending return can overlap a supply gap. Check it before requesting more. Drivers and shelters must confirm fit, capacity and travel themselves. The planner uses exact item and locality text, priority, deadlines and proportional coverage. Drivers can review changes to collected loads. The retained CSV snapshot includes leg IDs, original request and actual returns. See the [full project report](PROJECT_REPORT.md) for edge cases, APIs, test evidence and the jacket recovery demo.
 
+## Correct a receipt and report an incident
+
+- On **Pickups**, a coordinator uses **Correct receipt** to fix an accepted count or inspection result. A reason is required. The original receipt stays visible and each change is appended to its history with who, when and the quantities before and after. Two people editing the same receipt cannot both save.
+- **Report a problem** files lost, damaged, rejected or missing items against a delivery that arrived short. Coordinators move reports through reported, investigating and resolved on **Incidents** and decide how each item is accounted for. Only items confirmed physically returned rejoin available stock. Written-off and missing items are counted separately and the shelter’s need is recalculated.
+- Every unit is exactly one of received, returned, written off or still to account for. See the [project report](PROJECT_REPORT.md#receipt-corrections-and-incident-reports) for rules and limits.
+
 ## Run a private drive
 
 1. Choose **Share → New blank workspace**. Save the coordinator link privately. Use one browser tab per role. Credentials stay in session storage after opening an invitation. Anyone holding a link can use that role. All invited members can read the drive. Use aliases only.
@@ -78,6 +84,7 @@ WARMROUTE_STORAGE=file npm test
 npm run build
 node scripts/warmroute-checks.mjs
 node scripts/local-checks.mjs
+node scripts/incident-checks.mjs
 ```
 
 The suite covers forced concurrent reads and stale writes. The file adapter skips one DynamoDB-specific expiry check. The standalone arithmetic check covers 173,250 combinations. The local HTTP runner starts two isolated servers in sequence and passes four scenarios on each. The [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests with Node 22, checks both storage modes, prepares the Lambda package locally, runs the HTTP checks and replay, and exercises the built app in Chrome. It has read-only repository permissions and no deployment step.

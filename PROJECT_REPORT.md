@@ -121,11 +121,42 @@ A missed pickup is computed when a view is generated. It is a claim with `pickup
 
 - For each stock batch, **available = logged quantity − sum of shipped/reserved quantities less their recorded returns for all non-released pickups**. Collected and short-delivered items remain committed to their original stock batch until returned.
 - For each request, **delivered = actual received on delivered pickups**. **Reserved = the quantity held by claimed, open, and in-transit pickups**. **Remaining = requested − delivered − reserved**. A suggestion has no accounting effect until someone claims it.
-- For a delivered pickup, **unaccounted = pickup quantity − received − returned**. For a direct return, unaccounted equals quantity less returned. All other states show zero. Receiving zero closes the pickup as a recorded delivery outcome and reopens the entire quantity of demand.
+- For a delivered pickup, **unaccounted = pickup quantity − received − returned − written off**. For a direct return, unaccounted equals quantity less returned and written off. All other states show zero. Receiving zero closes the pickup as a recorded delivery outcome and reopens the entire quantity of demand.
 - **Planned** is the amount the current planner can assign to a request from available stock. **Gap outside the plan = remaining − planned**. **Needs volunteer** counts the reserved quantities on missed or open pickups.
 - A request is overdue once its deadline arrives and actual delivered quantity is below the total. On-time units count only delivered pickups recorded at or before its current deadline. Changing a request's deadline can affect historical on-time totals. A return leaves the delivery timestamp intact.
 - Edits may reduce totals to zero when nothing is committed. A stock total must cover inventory already used. A request total must cover actual deliveries plus active reservations.
 - Older pickups with no explicit `received` field count as fully delivered when their stored status is `delivered`. Missing `returned` defaults to zero. Legacy records also work without a deadline or pickup cutoff. There is no separate migration step for these fields.
+
+## Receipt corrections and incident reports
+
+Coordinators can correct a recorded receipt and anyone with a stake in a delivery can report items that are lost, damaged, rejected or missing. Both features sit on the existing ledger, so no unit is ever counted twice.
+
+### Correct a receipt
+
+On **Pickups**, a coordinator chooses **Correct receipt** on a delivered row. The dialog shows the original receipt and every later change. A correction needs a reason of 3–160 characters and may change the accepted quantity, the inspection result or both.
+
+- The original `receipt` object and the delivery timestamp never change. Each change is appended to `pickup.receiptHistory` with its action ID, actor, role, time, reason, quantities and condition before and after, and the stock and demand effect. Incident resolutions that confirm more received items append to the same history.
+- The accepted quantity may not exceed `quantity − returned − writtenOff − units in open reports`. An increase must also fit inside the shelter’s current request total.
+- Lowering the count moves units to **still to account for** and reopens the shelter’s demand. Stock never changes, because stock changes only through a recorded physical return.
+- The client sends `expectedRevision`, the number of history entries it saw. If another editor saved first the server returns 409 and writes nothing. A retry with the same action ID returns the saved result without a second entry. History is capped at 12 entries per receipt.
+
+### Incident reports
+
+A report is filed from a delivered pickup, or from a return leg, with **Report a problem**. It has a type (lost, damaged, rejected or missing), a quantity and a description of up to 160 characters. Coordinators can file on any pickup. A shelter can file on deliveries to its own request and a volunteer on a pickup it owns.
+
+- A report can cover only units that are not yet received, returned or written off, and not already in another open report. Units therefore belong to at most one open report.
+- Status moves from **reported** to **investigating** to **resolved**. Only a coordinator moves it, and each request carries the status it saw (`expectedStatus`). A stale or repeated move returns 409.
+- Resolving a report must account for every reported unit once, as `returned`, `received`, `writtenOff` or `stillMissing`. Returned items require confirmation that they are physically back at the collection point and are the only units added to available stock. Received items need the shelter’s confirmation on a recorded delivery and fit only if the request still has room. Written-off and still-missing units stay deducted from stock and are shown separately as **written off** and **still to account for**.
+- The resolution stores the stock and demand figures before and after. **Incidents** lists reports with filters for status and type, history and the recorded effect. Overview shows a count of open reports.
+- While a report is open, **Record return** and the other quantities on that pickup cannot use its units. Resolve the report instead.
+- Role scoped reads: coordinators see every report, a shelter sees reports for its request and a volunteer sees reports it filed or on pickups it owns.
+- A workspace holds up to 40 reports with eight history events each, inside the existing 350,000-byte guard.
+
+Accounting for a delivered pickup becomes **quantity = received + returned + written off + still to account for**, with open reports a subset of the last term. A return leg closes once returned plus written-off units equal its quantity.
+
+New action types: `correct-receipt`, `report-incident`, `update-incident` and `resolve-incident`. See the [API tables](#http-api).
+
+Limits: items already accepted by a shelter cannot be reported until a coordinator corrects the receipt, because they are not yet unaccounted. Reports cannot be filed while a load is in transit. Written-off units remain part of a lot’s used total, so a lot total cannot be edited below them. Reports are never deleted or archived.
 
 ## Delivery planner
 
@@ -186,11 +217,12 @@ The original jacket recording outline described a public repository, short write
 | Workspace | `mode` (`demo` or `empty`), `version` starting at 1, `updatedAt`, arrays `stock`, `requests`, `pickups`, `activity`, and `applied` action IDs |
 | Stock | `id`, `name`, `area`, `item`, `quantity` |
 | Request | Stock-like fields for the shelter, plus `priority`, `createdAt`, and optional or null `neededBy` |
-| Pickup | `id`, `stockId`, `requestId`, `quantity`, `volunteer`, `status`, `updatedAt`, optional or null `pickupBy`, optional `received`, `returned` and `revision` |
+| Pickup | `id`, `stockId`, `requestId`, `quantity`, `volunteer`, `status`, `updatedAt`, optional or null `pickupBy`, optional `received`, `returned`, `writtenOff`, `receiptHistory` and `revision` |
+| Incident | `id`, `pickupId`, `requestId`, `stockId`, `item`, `kind`, `quantity`, `status`, `note`, `reportedBy`, `reportedAt`, `updatedAt`, `events`, and on resolution `resolution` with the quantities and stock/demand effect |
 | Activity | `id`, `kind`, `message`, `at` |
 | DynamoDB item wrapper | String partition key `id`, top-level `version` for conditional writes, nested `workspace`, and `expiresAt` on demo items |
 
-New stock, request, and first pickup IDs use the initiating action's UUID. Demo rows instead have short seed IDs. Pickup rows reference existing stock and requests by ID. A workspace view sends `mode`, `version`, `updatedAt`, `storage`, `checkedAt`, `stock`, `requests`, `matches`, `pickups`, and `activity`. It augments stock with `available`, requests with `delivered`, `reserved`, `remaining`, `deliveredOnTime`, `needsVolunteer`, `overdue`, `planned`, and `sharedShortage`, and pickups with `missed` and `unaccounted`. The `applied` array stays server-side.
+New stock, request, and first pickup IDs use the initiating action's UUID. Demo rows instead have short seed IDs. Pickup rows reference existing stock and requests by ID. A workspace view sends `mode`, `version`, `updatedAt`, `storage`, `checkedAt`, `stock`, `requests`, `matches`, `pickups`, and `activity`. It augments stock with `available`, requests with `delivered`, `reserved`, `remaining`, `deliveredOnTime`, `needsVolunteer`, `overdue`, `planned`, and `sharedShortage`, and pickups with `missed`, `unaccounted`, `disputed`, `receiptRevision` and `receiptCondition`. Stock also reports `unaccounted` and `writtenOff`. `incidents` is filtered by role. The `applied` array stays server-side.
 
 ### HTTP API
 
@@ -212,7 +244,11 @@ New stock, request, and first pickup IDs use the initiating action's UUID. Demo 
 | `claim-reopened` | `targetId` of the open pickup, `volunteer`, `pickupBy`, optional `planVersion` |
 | `collect`, `release`, `reopen`, `free-items` | `targetId` of the pickup |
 | `deliver` | `targetId`, optional `received`, which defaults to the entire pickup quantity for older API callers. The UI submits an explicit quantity. |
-| `return-items` | `targetId`, `totalReturned` as a cumulative count at the original site |
+| `return-items` | `targetId`, `totalReturned` as a cumulative count at the original site. Units in open incident reports are excluded. |
+| `correct-receipt` | Coordinator only. `targetId` of a delivered pickup, `expectedRevision`, `reason`, and `received` and or `condition` |
+| `report-incident` | `targetId` of a delivered or return-due pickup, `kind` (`lost`, `damaged`, `rejected`, `missing`), `quantity`, `note`. The action ID becomes the report ID. |
+| `update-incident` | Coordinator only. `targetId` of the report, `expectedStatus`, `status: "investigating"`, optional `note` |
+| `resolve-incident` | Coordinator only. `targetId`, `expectedStatus`, `returned`, `received`, `writtenOff`, `stillMissing` summing to the report quantity, `note`, plus `physicallyReturned: true` or `shelterConfirmed: true` when those quantities are above zero |
 
 Workspace and action IDs are validated as lowercase v4 UUIDs. HTTP POST requires application/json. Bodies must be JSON objects of at most 12,000 bytes. Names and localities are trimmed and reject control characters. They have maximum lengths of 80 and 60 characters, respectively. Volunteer names have a maximum of 48. Quantities are integers capped at 999 per entry, with minimums of 1 for new quantities and cumulative returns and 0 for edits and received counts. Request time is nullable, and nonempty timestamps must be canonical UTC strings. Additions are capped at 60 stock records and 60 requests. At 180 pickups, a new pickup can replace the oldest released row if one exists. Activity retains the newest 60 events and ID-based deduplication retains the newest 240 applied action IDs.
 
@@ -320,6 +356,7 @@ The frontend uses custom responsive CSS, a sidebar with mobile drawer, a lavende
 | [src/views.jsx](src/views.jsx) | Dashboard, plan, shelter coverage, searchable registries, pickup actions, activity |
 | [src/modals.jsx](src/modals.jsx) | Add/edit, claim/takeover, delivery/return, race, and share dialogs |
 | [src/drive.jsx](src/drive.jsx) | Grouped loads, change review, item breakdown, collection draft and stock preview dialogs |
+| [src/Incidents.jsx](src/Incidents.jsx) | Incident dashboard, report, resolve and receipt correction dialogs, receipt history |
 | [src/tasks.mjs](src/tasks.mjs) | Gap and recovery counts, message construction, detached preview and next task |
 | [src/ui.jsx](src/ui.jsx) | Shared UI components, item/status presentation, timestamp formatting and local-time helpers |
 | [src/styles.css](src/styles.css) | Complete UI styling, responsive breakpoints, artwork integration, and reduced motion |
@@ -329,6 +366,8 @@ The frontend uses custom responsive CSS, a sidebar with mobile drawer, a lavende
 | [server/http.mjs](server/http.mjs) | Local HTTP entry point and body-size handling |
 | [server/lambda.mjs](server/lambda.mjs) | API Gateway Lambda entry point and binary responses |
 | [server/static.mjs](server/static.mjs) | Built frontend file serving, MIME types, cache and response headers |
+| [server/incidents.test.mjs](server/incidents.test.mjs) | Nine tests for receipt corrections and incident reports: roles, retries, races, conservation fuzz |
+| [scripts/incident-checks.mjs](scripts/incident-checks.mjs) | Chrome journey for reporting, investigating, resolving and correcting, with a two-browser conflict |
 | [server/workspace.test.mjs](server/workspace.test.mjs) | Eighteen automated domain and API tests, integration adapter setup, controlled concurrency |
 | [scripts/browser-checks.mjs](scripts/browser-checks.mjs) | Chrome production journeys and local screenshots |
 | [scripts/local-checks.mjs](scripts/local-checks.mjs) | Isolated HTTP checks on both adapters |
