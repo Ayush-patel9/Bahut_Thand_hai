@@ -38,12 +38,13 @@ export function fullWorkspace({ text, access = 20 } = {}) {
       receipt: { id: randomUUID(), condition: 'Usable', at: now, deadline: now, accepted: 5, rejected: 0, verified: true } });
   }
   workspace.activity = Array.from({ length: 60 }, () => ({ id: randomUUID(), kind: 'claim', message: word(120), at: now, requestId: randomUUID(), actor: randomUUID(), role: 'volunteer', target: randomUUID(), stockId: randomUUID() }));
-  // Incident reports are capped at 20. Each keeps its full event trail, here with maximum-length notes.
-  workspace.incidents = Array.from({ length: 20 }, (_, i) => ({
+  // Incident reports: 20 active plus 40 archived (the 60 total). Each keeps its full event trail (at most three events), here with maximum-length notes.
+  workspace.incidents = Array.from({ length: 60 }, (_, i) => ({
     id: randomUUID(), pickupId: workspace.pickups[i].id, requestId: workspace.pickups[i].requestId, stockId: workspace.pickups[i].stockId, item: items[i % 4],
     kind: 'missing', quantity: 1, status: 'resolved', note: word(160), reportedBy: { actor: randomUUID(), role: 'shelter' }, reportedAt: now, updatedAt: now,
     resolution: { outcome: 'stillMissing', note: word(160) },
-    events: ['reported', 'investigating', 'resolved', 'resolved', 'resolved', 'resolved', 'resolved', 'resolved'].map((type) => ({ id: randomUUID(), type, at: now, actor: randomUUID(), role: 'coordinator', note: word(160) })),
+    events: ['reported', 'investigating', 'resolved'].map((type) => ({ id: randomUUID(), type, at: now, actor: randomUUID(), role: 'coordinator', note: word(160) })),
+    ...(i >= 20 && { archivedAt: now, archiveReason: word(160) }),
   }));
   // Directories: 40 shelters and 40 volunteers at their field maximums.
   workspace.shelters = Array.from({ length: 40 }, () => ({ id: randomUUID(), name: word(80), area: word(60), capacity: 999, hours: word(60), verifiedAt: now,
@@ -74,11 +75,11 @@ export function capacityReport() {
   for (const [label, text] of [['typical text', (n) => 'Winter shelter '.repeat(5).slice(0, Math.min(n, 24))], ['worst-case UTF-8', cjk]]) {
     const { workspace, now } = fullWorkspace({ text });
     const size = bytes(workspace);
-    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 incident reports of 8 events, 40 shelters, 40 volunteers, 60 archived entries of each kind, 20 import records, 20 members)`, jsonBytes: size,
+    rows.push({ dataset: `${label}, every cap reached (60+60 entries, 180 pickups, 60 events, 240 applied IDs, 20 active + 40 archived incident reports of 3 events, 40 shelters, 40 volunteers, 60 archived entries of each kind, 20 import records, 20 members)`, jsonBytes: size,
       headroomBytes: STORAGE_GUARD - size, viewMs: time(() => workspaceView(workspace, 'test', now)),
       applyMs: time(() => { try { applyCommand(workspace, { id: randomUUID(), type: 'edit-stock', targetId: workspace.stock[0].id, quantity: 999, planVersion: workspace.version }, now); } catch { /* validation is also work */ } }) });
     // Ordinary text must fit the guard. The synthetic worst case (every field of every record at its maximum in 3-byte
-    // characters, with 20 annotated incident reports, 40 shelters and 40 volunteers) is larger than the guard, and that is
+    // characters, with 60 annotated incident reports, 40 shelters and 40 volunteers) is larger than the guard, and that is
     // by design: the API refuses any write that would take a document past 350,000 bytes, so such a document can never be
     // stored. It is reported so the ceiling is visible, and the guard itself is covered by the resilience tests.
     if (label === 'typical text') expect(size < STORAGE_GUARD, `${label} document at every documented cap fits the ${STORAGE_GUARD}-byte guard`, size);

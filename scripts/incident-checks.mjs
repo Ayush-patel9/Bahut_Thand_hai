@@ -102,6 +102,25 @@ try {
   await p.getByRole('button', { name: /^Resolved/ }).click();
   await p.getByText(/Available stock 24 → 25/).waitFor();
 
+  // Archive the resolved report from the keyboard, find it under Archived with its resolution, then restore it.
+  const balances = (w) => JSON.stringify([w.stock, w.requests.map((r) => r.remaining), w.pickups]);
+  const beforeArchive = balances(await read(p));
+  await p.getByRole('button', { name: /^Archive the missing report/ }).focus();
+  await p.keyboard.press('Enter');
+  await p.getByText('Report archived.').waitFor();
+  await p.getByText('No matching reports').waitFor();
+  await p.getByRole('button', { name: /^Archived/ }).click();
+  await p.getByText(/Available stock 24 → 25/).waitFor();
+  await p.getByText(/^Archived/).first().waitFor();
+  const archived = await read(p);
+  assert.ok(archived.incidents[0].archivedAt);
+  assert.equal(balances(archived), beforeArchive, 'archiving a report changes no balance');
+  await fits(p, 'archived incidents');
+  await p.getByRole('button', { name: /^Restore the missing report/ }).click();
+  await p.getByText('Report restored.').waitFor();
+  await p.getByText('No archived reports').waitFor();
+  assert.equal((await read(p)).incidents[0].archivedAt, undefined);
+
   // Correction with two browsers: the second editor loses on a stale receipt.
   const b = await make(360);
   await b.goto(p.url());

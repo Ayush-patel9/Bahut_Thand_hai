@@ -150,13 +150,14 @@ A report is filed from a delivered pickup, or from a return leg, with **Report a
 - The resolution stores the stock and demand figures before and after. **Incidents** lists reports with filters for status and type, history and the recorded effect. Overview shows a count of open reports.
 - While a report is open, **Record return** and the other quantities on that pickup cannot use its units. Resolve the report instead.
 - Role scoped reads: coordinators see every report, a shelter sees reports for its request and a volunteer sees reports it filed or on pickups it owns.
-- A workspace holds up to 20 reports with eight history events each (lowered from 40 after the capacity review showed 40 could push a fully loaded drive past the guard), inside the existing 350,000-byte guard.
+- A coordinator can **Archive** a resolved report from **Incidents** and **Restore** it later (`archive-record` / `restore-record` with `kind: "incident"`). Its outcome is already on the pickup, so archiving changes no balance. Open reports cannot be archived. The **Archived** filter lists them with their resolution and history, and each role still sees its own.
+- A drive holds up to 20 active reports and 60 in total, archived ones included. A report's trail is at most three events (reported, investigating, resolved), and the server enforces that bound. A fully loaded drive at every cap stays inside the 350,000-byte guard with ordinary text.
 
 Accounting for a delivered pickup becomes **quantity = received + returned + written off + still to account for**, with open reports a subset of the last term. A return leg closes once returned plus written-off units equal its quantity.
 
 New action types: `correct-receipt`, `report-incident`, `update-incident` and `resolve-incident`. See the [API tables](#http-api).
 
-Limits: items already accepted by a shelter cannot be reported until a coordinator corrects the receipt, because they are not yet unaccounted. Reports cannot be filed while a load is in transit. Written-off units remain part of a lot’s used total, so a lot total cannot be edited below them. Reports are never deleted or archived.
+Limits: items already accepted by a shelter cannot be reported until a coordinator corrects the receipt, because they are not yet unaccounted. Reports cannot be filed while a load is in transit. Written-off units remain part of a lot’s used total, so a lot total cannot be edited below them. Reports are never deleted. Archived reports count toward the 60 total, so a drive that reaches it needs a new drive for further reports.
 
 ## Delivery planner
 
@@ -522,7 +523,7 @@ This section records the design for bulk imports and record management (handoff 
 
 | Concern | Decision |
 | --- | --- |
-| Commands | `import-records`, `archive-record`, `restore-record`, `set-catalog`, `rename-workspace` (`server/records.mjs`), coordinator or demo only |
+| Commands | `import-records`, `archive-record`, `restore-record`, `set-catalog`, `rename-workspace` (`server/records.mjs`), coordinator or demo only. `archive-record` and `restore-record` also take `kind: "incident"` for resolved incident reports (20 active, 60 total) |
 | One rule set | `importPlan` validates rows for both the browser preview and the server, so the preview cannot disagree with the result |
 | Atomic | the command runs on a clone and is committed with the existing conditional write. Any error discards the clone, so balances never change on failure |
 | Idempotent | a repeated action ID is ignored. A content fingerprint of the file refuses the same data twice |

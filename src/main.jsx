@@ -455,7 +455,9 @@ function App() {
           {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
           {workspace && page === 'incidents' && <Incidents workspace={workspace} open={open} busy={busy}
             investigate={(incident) => submit({ type: 'update-incident', targetId: incident.id, expectedStatus: incident.status, status: 'investigating' },
-              'Report moved to investigating.', false)} />}
+              'Report moved to investigating.', false)}
+            archive={(incident, archiving) => submit({ type: archiving ? 'archive-record' : 'restore-record', kind: 'incident', targetId: incident.id },
+              archiving ? 'Report archived.' : 'Report restored.', false)} />}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
           {workspace && page === 'people' && workspace.directory?.volunteers && <People workspace={workspace} open={open} busy={busy} send={submit} />}
           {workspace && page === 'notifications' && centre.available && <Notifications centre={centre} go={go} />}

@@ -8,6 +8,10 @@ export const MAX_IMPORT_ROWS = 200;
 export const MAX_ACTIVE_RECORDS = 60;
 export const MAX_TOTAL_RECORDS = 120;
 export const MAX_IMPORTS = 20;
+// Resolved incident reports can be archived so they stop counting toward the active cap. Archived reports are kept whole
+// (they are the audit trail), so a separate total ceiling keeps the single stored document inside its storage guard.
+export const MAX_ACTIVE_INCIDENTS = 20;
+export const MAX_TOTAL_INCIDENTS = 60;
 export const STORAGE_LIMIT_BYTES = 350000;
 const ROW_BYTES = { stock: 260, requests: 380 };
 const LIVE_STATUSES = ['claimed', 'open', 'in_transit', 'return_due'];
@@ -250,9 +254,31 @@ export function archiveBlockers(state, kind, id, tools) {
   return reasons;
 }
 
+// A resolved report has already written its outcome onto the pickup (returned, received, written off), so archiving it
+// only hides the record from the working list and frees an active slot. Nothing in the ledger is recalculated.
+function archiveIncident(next, command, now, tools) {
+  const incident = tools.findRow(next.incidents ?? [], command.targetId, 'Incident report');
+  const label = `${incident.kind} report on #${incident.pickupId.slice(0, 8)}`;
+  if (command.type === 'archive-record') {
+    if (incident.archivedAt) throw new tools.DomainError('This report is already archived.', 409);
+    if (incident.status !== 'resolved') throw new tools.DomainError('Only resolved reports can be archived. Resolve this report first.', 409);
+    incident.archivedAt = now;
+    if (command.reason) incident.archiveReason = tools.cleanText(command.reason, 'Reason', 160);
+    return `Archived the ${label}. Its resolution and history are kept.`;
+  }
+  if (!incident.archivedAt) throw new tools.DomainError('This report is not archived.', 409);
+  if (next.incidents.filter((entry) => !entry.archivedAt).length >= MAX_ACTIVE_INCIDENTS) {
+    throw new tools.DomainError(`This drive already has ${MAX_ACTIVE_INCIDENTS} active incident reports. Archive another first.`, 409);
+  }
+  delete incident.archivedAt;
+  delete incident.archiveReason;
+  return `Restored the ${label}.`;
+}
+
 export function archiveCommand(next, command, now, tools) {
+  if (command.kind === 'incident') return archiveIncident(next, command, now, tools);
   const kind = command.kind === 'stock' ? 'stock' : command.kind === 'request' ? 'request' : null;
-  if (!kind) throw new tools.DomainError('Choose a stock entry or a request.');
+  if (!kind) throw new tools.DomainError('Choose a stock entry, a request or an incident report.');
   const entry = tools.findRow(kind === 'stock' ? next.stock : next.requests, command.targetId, 'The entry');
   if (command.type === 'archive-record') {
     if (entry.archivedAt) throw new tools.DomainError('This entry is already archived.', 409);

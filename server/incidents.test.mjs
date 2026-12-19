@@ -396,3 +396,60 @@ test('random command sequences keep every unit accounted for exactly once', () =
     }
   }
 });
+
+test('archiving resolved reports frees the active cap without changing any balance', async () => {
+  const d = await drive();
+  const pickupId = await d.shortDelivery(6);
+  const opened = await d.act(d.key, 'report-incident', { targetId: pickupId, kind: 'missing', quantity: 4, note: 'Four blankets not handed over' });
+  const incidentId = opened.incidents[0].id;
+  const archive = (token, targetId, expected, id) => d.send(token, 'archive-record', { kind: 'incident', targetId }, id)
+    .then((result) => { assert.equal(result.status, expected, JSON.stringify(result.error)); return result.workspace; });
+
+  // An open report cannot be archived, and only a coordinator may archive.
+  await archive(d.key, incidentId, 409);
+  await d.act(d.key, 'resolve-incident', { targetId: incidentId, expectedStatus: 'reported', returned: 2, writtenOff: 1, stillMissing: 1, physicallyReturned: true, note: 'Two found' });
+  const before = await d.view();
+  for (const token of [d.shelter, d.volunteer]) await archive(token, incidentId, 403);
+
+  // Fill the drive to its active cap with 19 more resolved reports, written straight into storage.
+  const template = before.incidents[0];
+  const filler = (n) => Array.from({ length: n }, () => ({ ...structuredClone(template), id: randomUUID() }));
+  d.state().incidents.push(...filler(19));
+  const full = await d.send(d.key, 'report-incident', { targetId: pickupId, kind: 'missing', quantity: 1, note: 'Still not found' });
+  assert.equal(full.status, 409);
+  assert.match(full.error, /20 active incident reports/);
+
+  // Archiving is idempotent on retry, keeps the record and its resolution, and leaves every balance alone.
+  const actionId = randomUUID();
+  const archived = await archive(d.key, incidentId, 200, actionId);
+  const replay = await d.send(d.key, 'archive-record', { kind: 'incident', targetId: incidentId }, actionId);
+  assert.equal(replay.status, 200);
+  assert.equal(replay.workspace.version, archived.version, 'a retried archive does not apply twice');
+  await archive(d.key, incidentId, 409);
+  const kept = archived.incidents.find((entry) => entry.id === incidentId);
+  assert.ok(kept.archivedAt);
+  assert.deepEqual(kept.resolution, template.resolution);
+  assert.deepEqual(archived.stock, before.stock);
+  assert.deepEqual(archived.requests.map((r) => r.remaining), before.requests.map((r) => r.remaining));
+  assert.deepEqual(archived.pickups.find((p) => p.id === pickupId), before.pickups.find((p) => p.id === pickupId));
+  assertAccounted(archived);
+
+  // The freed slot takes a new report. Restoring the archived one would exceed the cap, so it is refused.
+  const refiled = await d.act(d.key, 'report-incident', { targetId: pickupId, kind: 'missing', quantity: 1, note: 'Still not found' });
+  assert.equal(refiled.incidents.filter((entry) => !entry.archivedAt).length, 20);
+  assertAccounted(refiled);
+  const restore = await d.send(d.key, 'restore-record', { kind: 'incident', targetId: incidentId });
+  assert.equal(restore.status, 409);
+  assert.match(restore.error, /20 active incident reports/);
+
+  // A shelter still sees its own archived report.
+  assert.ok((await d.view(d.shelter)).incidents.some((entry) => entry.id === incidentId && entry.archivedAt));
+
+  // Archived reports count toward the total ceiling of 60, even when active slots are free.
+  for (const entry of d.state().incidents) if (entry.status === 'resolved') entry.archivedAt ??= entry.resolution.at;
+  d.state().incidents.push(...filler(60 - d.state().incidents.length).map((entry) => ({ ...entry, archivedAt: entry.resolution.at })));
+  assert.equal(d.state().incidents.filter((entry) => !entry.archivedAt).length, 1);
+  const capped = await d.send(d.key, 'report-incident', { targetId: pickupId, kind: 'missing', quantity: 1, note: 'Another' });
+  assert.equal(capped.status, 409);
+  assert.match(capped.error, /limit of 60 incident reports/);
+});

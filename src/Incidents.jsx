@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { CONDITIONS, INCIDENT_KINDS } from '../server/domain.mjs';
+import { MAX_ACTIVE_INCIDENTS } from '../server/records.mjs';
 import { MatchSummary } from './modals.jsx';
 import { Button, Dialog, Empty, ErrorMessage, ItemIcon, Pill, Select, Timestamp } from './ui.jsx';
 
@@ -143,14 +144,16 @@ export function ResolveDialog({ workspace, modal, onClose, submit, busy, error }
   );
 }
 
-export function Incidents({ workspace, open, busy, investigate }) {
+export function Incidents({ workspace, open, busy, investigate, archive }) {
   const [status, setStatus] = useState('all');
   const [kind, setKind] = useState('All types');
   const manage = ['coordinator', 'demo'].includes(workspace.member.role);
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
   const requestsById = new Map(workspace.requests.map((entry) => [entry.id, entry]));
   const incidents = workspace.incidents ?? [];
-  const tally = (state) => incidents.filter((entry) => state === 'all' || entry.status === state);
+  // Archived reports are resolved history: they leave the working list and the active cap but stay one filter away.
+  const tally = (state) => incidents.filter((entry) => state === 'archived' ? entry.archivedAt : !entry.archivedAt && (state === 'all' || entry.status === state));
+  const active = tally('all').length;
   const rows = tally(status).filter((entry) => kind === 'All types' || entry.kind === kind);
   const unresolved = incidents.filter((entry) => entry.status !== 'resolved');
   const held = unresolved.reduce((sum, entry) => sum + entry.quantity, 0);
@@ -165,9 +168,9 @@ export function Incidents({ workspace, open, busy, investigate }) {
       <section className="panel records-panel" aria-label="Incident reports">
         <div className="records-toolbar">
           <div className="segmented" role="group" aria-label="Filter reports by status">
-            {['all', 'reported', 'investigating', 'resolved'].map((state) => (
+            {['all', 'reported', 'investigating', 'resolved', 'archived'].map((state) => (
               <button key={state} type="button" aria-pressed={status === state} className={status === state ? 'segment-on' : undefined}
-                onClick={() => setStatus(state)}>{state === 'all' ? 'All' : statusNames[state]} <span>{tally(state).length}</span></button>
+                onClick={() => setStatus(state)}>{state === 'all' ? 'All active' : state === 'archived' ? 'Archived' : statusNames[state]} <span>{tally(state).length}</span></button>
             ))}
           </div>
           <Select aria-label="Filter reports by type" value={kind} onChange={(event) => setKind(event.target.value)}>
@@ -176,6 +179,8 @@ export function Incidents({ workspace, open, busy, investigate }) {
           </Select>
           <span className="record-count">{rows.length} {rows.length === 1 ? 'report' : 'reports'}</span>
         </div>
+        {manage && active >= MAX_ACTIVE_INCIDENTS && <p className="delta" role="status">
+          This drive has {active} active reports, its limit. Archive resolved reports to file new ones.</p>}
         {rows.length ? (
           <ul className="records-list">
             {rows.map((entry) => {
@@ -194,6 +199,7 @@ export function Incidents({ workspace, open, busy, investigate }) {
                       <span>“{entry.note}”</span>
                       <span>Reported by {roleNames[entry.reportedBy.role] ?? entry.reportedBy.role} <Timestamp at={entry.reportedAt} /></span>
                       {result && <span>{parts.join(' · ')} · “{result.note}”</span>}
+                      {entry.archivedAt && <span>Archived <Timestamp at={entry.archivedAt} />{entry.archiveReason && <> · “{entry.archiveReason}”</>}</span>}
                       {result && <span>Available stock {result.impact.stock.before} → {result.impact.stock.after} · {result.impact.request.name} still needs {result.impact.request.before} → {result.impact.request.after}</span>}
                       <details className="incident-history">
                         <summary>History ({entry.events.length})</summary>
@@ -207,12 +213,16 @@ export function Incidents({ workspace, open, busy, investigate }) {
                       {entry.status === 'reported' && <Button disabled={busy} onClick={() => investigate(entry)}>Start investigating</Button>}
                       <Button variant="primary" disabled={busy} onClick={() => open({ kind: 'resolve', incident: entry })}>Resolve</Button>
                     </div>}
+                    {manage && entry.status === 'resolved' && archive && <div className="pickup-actions">
+                      <Button disabled={busy} aria-label={`${entry.archivedAt ? 'Restore' : 'Archive'} the ${kindNames[entry.kind].toLowerCase()} report on #${entry.pickupId.slice(0, 8)}`}
+                        onClick={() => archive(entry, !entry.archivedAt)}>{entry.archivedAt ? 'Restore' : 'Archive'}</Button>
+                    </div>}
                   </div>
                 </li>
               );
             })}
           </ul>
-        ) : <Empty title={incidents.length ? 'No matching reports' : 'No incident reports'}
+        ) : <Empty title={incidents.length ? (status === 'archived' ? 'No archived reports' : 'No matching reports') : 'No incident reports'}
           description={incidents.length ? 'Try another status or type.' : 'Reports appear here when items are lost, damaged, rejected or missing after a delivery.'} />}
       </section>
     </>

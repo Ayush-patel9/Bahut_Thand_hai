@@ -99,3 +99,9 @@ With 40 shelters and 40 volunteers added, the ordinary-text document at every ca
 ### Addendum: bulk imports and archive (task 5)
 
 Imports raise the ceiling on records, so the capacity model now holds 60 active plus 60 archived entries of each kind, 20 import records, a full catalog, 40 shelters and 40 volunteers. With ordinary text that document is about 292 KB against the 350 KB guard. The worst synthetic case (every field at its maximum in 3-byte characters) is about 600 KB and can never be stored: an import that would cross the guard fails as a whole and leaves the workspace untouched, which `server/records.test.mjs` exercises with a document built near the limit.
+
+### Addendum: archiving incident reports (follow-up to tasks 1 and 5)
+
+Task 1 left resolved reports counting toward the 20-report cap until archiving existed, and task 5 added archiving only for stock and requests. A drive that had filed 20 reports therefore could never file another, even though the error message said to archive older ones. Coordinators can now archive and restore resolved reports. The cap is 20 active reports, with a total ceiling of 60 including archived ones. The state machine (reported, investigating, resolved) never produces more than three events per report, so the server now enforces three, not eight, and the capacity model uses three.
+
+With 20 active and 40 archived reports at maximum note length, plus every other documented cap, the ordinary-text document is about 321 KB, leaving about 29 KB under the 350,000-byte guard (about 200 more invitations). `node --test server/incidents.test.mjs` covers the active cap, archive permissions, refusal for open reports, idempotent retries, unchanged balances, restore beyond the cap and the 60 total. `scripts/incident-checks.mjs` archives from the keyboard and restores in Chrome.

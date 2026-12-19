@@ -1,6 +1,6 @@
 import { directoryCommand } from './directory.mjs';
 import { ITEMS, SIZES, catalogView, itemsOf, sizedOf, sizesOf } from './catalog.mjs';
-import { archiveCommand, catalogCommand, importCommand, importPlan, MAX_ACTIVE_RECORDS, MAX_TOTAL_RECORDS } from './records.mjs';
+import { archiveCommand, catalogCommand, importCommand, importPlan, MAX_ACTIVE_INCIDENTS, MAX_ACTIVE_RECORDS, MAX_TOTAL_INCIDENTS, MAX_TOTAL_RECORDS } from './records.mjs';
 export { ITEMS, SIZES };
 export const PRIORITIES = ['Urgent', 'High', 'Normal'];
 
@@ -110,9 +110,9 @@ function counts(workspace) {
 
 export const INCIDENT_KINDS = ['lost', 'damaged', 'rejected', 'missing'];
 export const CONDITIONS = ['Usable', 'Damaged', 'Wrong size', 'Other'];
-const MAX_INCIDENTS = 20;
 const MAX_RECEIPT_CHANGES = 12;
-const MAX_INCIDENT_EVENTS = 8;
+// A report moves reported → investigating → resolved, so its trail never exceeds three events. The cap enforces that bound.
+const MAX_INCIDENT_EVENTS = 3;
 
 // Units of a recorded delivery or return leg that are not yet received, physically returned
 // or written off. Open incident reports claim a share of these units but never create new ones.
@@ -710,7 +710,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       }
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
       const incidents = next.incidents ??= [];
-      if (incidents.length >= MAX_INCIDENTS) throw new DomainError('This workspace holds up to 20 incident reports. Resolve and archive older ones first.', 409);
+      if (incidents.filter((entry) => !entry.archivedAt).length >= MAX_ACTIVE_INCIDENTS) {
+        throw new DomainError(`This drive holds up to ${MAX_ACTIVE_INCIDENTS} active incident reports. Archive resolved reports from Incidents first.`, 409);
+      }
+      if (incidents.length >= MAX_TOTAL_INCIDENTS) {
+        throw new DomainError(`This drive has reached its limit of ${MAX_TOTAL_INCIDENTS} incident reports, archived ones included. Start another drive for new reports.`, 409);
+      }
       const kind = choice(command.kind, INCIDENT_KINDS, 'Report type');
       const units = quantity(command.quantity);
       const note = cleanText(command.note, 'Description', 160);
