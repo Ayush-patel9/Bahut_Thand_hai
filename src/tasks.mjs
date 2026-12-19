@@ -1,7 +1,7 @@
 import { workspaceView } from '../server/domain.mjs';
 
 export function totals(workspace, item) {
-  const requests = workspace.requests.filter((r) => r.item === item);
+  const requests = workspace.requests.filter((r) => r.item === item && !r.stale && !r.overdue);
   const pending = workspace.pickups.filter(
     (p) => p.unaccounted && workspace.stock.some((s) => s.id === p.stockId && s.item === item),
   );

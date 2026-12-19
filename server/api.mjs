@@ -1,10 +1,12 @@
+import {expired} from './sweep.mjs';
+import {passkey} from './passkeys.mjs';
 import { authorize, digest, identify, present } from './access.mjs';
 import { randomUUID } from 'node:crypto';
 import { applyCommand, DomainError, initialWorkspace } from './domain.mjs';
 
 export const MAX_BODY = 12_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions)?$/;
+const WORKSPACE_ROUTE = /^\/api\/workspaces\/([^/]+)(\/actions|\/passkey)?$/;
 
 export function json(statusCode, data) {
   return {
@@ -26,7 +28,7 @@ function parseBody(body) {
   return value;
 }
 
-export async function api({ method, path, body = '', authorization }, store) {
+export async function api({ method, path, body = '', authorization, origin, expected }, store) {
   try {
     if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
     if (method === 'POST' && path === '/api/workspaces') {
@@ -44,6 +46,8 @@ export async function api({ method, path, body = '', authorization }, store) {
     if (!match || !UUID.test(match[1])) throw new DomainError('Workspace not found.', 404);
     const [, id, actionPath] = match;
 
+    if (actionPath==='/passkey' && method==='POST')
+      return json(200,await passkey(store,id,authorization,origin,expected,parseBody(body)));
     const read = method === 'GET' && !actionPath;
     if (!read && (method !== 'POST' || !actionPath)) throw new DomainError('Method unavailable.',405);
     const command = read ? null : parseBody(body);
@@ -54,13 +58,7 @@ export async function api({ method, path, body = '', authorization }, store) {
       if (!workspace) throw new DomainError('Workspace not found.',404);
       const member = identify(workspace,authorization);
       const now = new Date().toISOString();
-      let current = workspace;
-      // Sweep on every poll and command. Commit expiry before processing a stale write.
-      for (const p of workspace.pickups) {
-        if (p.status === 'claimed' && p.expiresAt && p.expiresAt <= now) {
-          current = applyCommand(current,{type:'expire',id:randomUUID(),targetId:p.id,role:'system',actor:'clock'},now);
-        }
-      }
+      const current = expired(workspace,now);
       if (current !== workspace) {
         if (!await store.put(id,current,workspace.version)) continue;
         if (!read) continue;
@@ -73,6 +71,13 @@ export async function api({ method, path, body = '', authorization }, store) {
         input.hash = digest(input.key);
       }
       const next = applyCommand(current,input,now,ids);
+      if(next!==current && next.access) {
+        for(const p of next.pickups) {
+          if(p.status!=='in_transit') delete p.handoff;
+          else if(!p.handoff || p.revision?.changeId===command.id)
+            p.handoff=randomUUID().replaceAll('-','').slice(0,12);
+        }
+      }
       // Leave headroom for the wrapper, attribute names and nested document overhead.
       if (next !== workspace && Buffer.byteLength(JSON.stringify(next)) > 350000) {
         throw new DomainError('Workspace storage limit reached. Start another workspace.',409);

@@ -71,7 +71,12 @@ test('60 blankets: 50 claim attempts, two edits, driver approval, three scoped r
   assert.equal(rerouted.requests.every(r=>r.gap===0 && r.delivered===0),true);
   for(const p of rerouted.pickups){
     const token=p.requestId===A.requestId?a:b;
-    const fields={targetId:p.id,received:p.quantity,id:randomUUID()};
+    const driverView=(await read(p.id===second?w:v)).workspace;
+    const handoff=driverView.pickups.find(row=>row.id===p.id).handoff;
+    assert.ok(handoff);
+    assert.ok(!(await read(token)).workspace.pickups.some(row=>row.handoff));
+    const fields={targetId:p.id,received:p.quantity,id:randomUUID(),handoff};
+    await act(token,'deliver',{...fields,handoff:'wrong'},403);
     await act(v,'deliver',fields,403);
     await act(token===a?b:a,'deliver',fields,403);
     await act(token,'deliver',fields);

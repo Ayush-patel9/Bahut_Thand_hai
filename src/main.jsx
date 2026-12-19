@@ -1,3 +1,5 @@
+import {Dispatch,Alerts} from './Dispatch.jsx';
+import { Passkey } from './Verify.jsx';
 import { SupplyDialog,RevisionDialog, Load } from './drive.jsx';
 import { Dialog, statusNames } from './ui.jsx';
 import { useEffect, useRef, useState } from 'react';
@@ -17,6 +19,7 @@ const pages = [
   { id: 'stock', title: 'Collection points', icon: Package },
   { id: 'requests', title: 'Shelter requests', icon: Building2 },
   { id: 'pickups', title: 'Pickups', icon: Truck },
+  { id: 'dispatch', title: 'Dispatch', icon: Snowflake },
   { id: 'activity', title: 'Activity', icon: History },
 ];
 
@@ -64,7 +67,11 @@ function useWorkspace() {
       const id = currentId();
       if (id) {
         const key = new URLSearchParams(location.hash.slice(1)).get('key');
-        if (key) sessionStorage.setItem('access-'+id,key);
+        if (key) {
+          sessionStorage.removeItem('snapshot-'+id);
+          sessionStorage.removeItem('pending-'+id);
+          sessionStorage.setItem('access-'+id,key);
+        }
         const { workspace } = await request(workspacePath(id));
         if(current===generation.current)save(id, workspace);
       } else {
@@ -72,9 +79,19 @@ function useWorkspace() {
         if(current===generation.current)save(result.id, result.workspace);
       }
     } catch (error) {
-      if(current===generation.current)setLoadError(error);
+      const id=currentId();
+      if(current!==generation.current)return;
+      const cached=id && !error.status && sessionStorage.getItem('snapshot-'+id);
+      if(cached){
+        setSession({id,workspace:JSON.parse(cached)});
+        setOffline(true);
+      }else setLoadError(error);
     }
   }
+
+  useEffect(()=>{
+    if(session)sessionStorage.setItem('snapshot-'+session.id,JSON.stringify(session.workspace));
+  },[session]);
 
   function save(id, workspace) {
     setOffline(false);
@@ -192,6 +209,8 @@ function timingKey(workspace) {
 
 function App() {
   const { session, loadError, load, save, update, refresh,offline } = useWorkspace();
+  const [pending,setPending]=useState(null);
+  useEffect(()=>{setPending(JSON.parse(sessionStorage.getItem('pending-'+session?.id)||'null'));},[session?.id]);
   const [page, setPage] = useState('overview');
   const [modal, setModal] = useState(null);
   const [menu, setMenu] = useState(false);
@@ -244,6 +263,7 @@ function App() {
     const saved=state=>state?.activity.some(event=>event.id===payload.id) ||
       state?.pickups.some(p=>p.revision?.changeId===payload.id || p.id===payload.id);
     const finish=state=>{
+      if(command.type==='deliver'){sessionStorage.removeItem('pending-'+session.id);setPending(null);}
       update(session.id,state);
       if(state.pickups.some(p=>p.revision?.changeId===payload.id)){
         go('pickups');
@@ -270,6 +290,10 @@ function App() {
         finish(result.workspace);
       } catch (error) {
         if(!error.status || error.status>=500 || error.status===200){
+          if(command.type==='deliver'){
+            sessionStorage.setItem('pending-'+session.id,JSON.stringify(payload));
+            setPending(payload);
+          }
           const state=await refresh(session.id).catch(()=>null);
           if(saved(state))return finish(state);
           open({kind:'retry',payload,original:modal?.original??modal,success});
@@ -394,11 +418,14 @@ function App() {
           </div>}
         </header>
         <main id="main-content" className="content" tabIndex={-1}>
+          {workspace && pending && <div className="dispatch-warning"><span>Receipt awaiting reconciliation. Check the current load before retrying.</span>
+            <Button onClick={()=>submit(pending,'Receipt reconciled.',false)}>Retry receipt</Button>
+            <Button onClick={()=>{sessionStorage.removeItem('pending-'+session.id);setPending(null)}}>Discard draft</Button></div>}
           {workspace && offline && <ErrorMessage message="Refresh failed. Check your connection and refresh before acting."/>}
           {!workspace && <section className="panel loading-state" aria-live="polite">
             <IconBox icon={Snowflake} size={23} />
             <h1>{loadError ? 'Workspace unavailable' : 'Opening WarmRoute…'}</h1>
-            <ErrorMessage message={loadError?.message} />
+            <ErrorMessage message={loadError?.message} />{loadError?.status===403 && <Passkey id={currentId()}/> }
             {loadError && <div className="loading-actions"><Button onClick={load}>Try again</Button><Button variant="primary" disabled={busy} onClick={() => create('demo')}>Open a fresh demo</Button></div>}
           </section>}
           {workspace && page === 'overview' && <Dashboard key={session.id} workspace={workspace} go={go} open={open} />}
@@ -411,12 +438,14 @@ function App() {
               }[type], false)}
               exportPickups={() => exportCsv(workspace)} />
           )}
+          <Alerts workspace={workspace} id={session?.id}/>
+          {workspace && page==='dispatch' && <Dispatch key={session.id} workspace={workspace} id={session.id} go={go} busy={busy} send={(c,msg)=>submit(c,msg,false)}/>}
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
         </main>
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'claim' && <ClaimDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
-      {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
+      {session && (modal?.kind === 'delivery' || modal?.kind === 'return') && <HandoffDialog privateDrive={workspace.member.role!=='demo'} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
       {session && modal?.kind === 'race' && <RaceDialog workspace={workspace} open={open} modal={modal} onClose={close} run={race} busy={busy} results={raceResults} error={dialogError} onPickups={() => { close(); go('pickups'); }} />}
       {session && modal?.kind === 'workspace' && <WorkspaceDialog workspace={workspace} invite={async(inviteRole,scope)=>{
         const key=crypto.randomUUID();
@@ -445,3 +474,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')).render(<App />);
+if(import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});

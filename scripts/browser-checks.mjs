@@ -295,7 +295,9 @@ try {
       location.hash = hash;
     }, new URL(blank).hash);
     await txt(p, 'No shelter requests yet').waitFor();
-    assert.equal((await read(p)).pickups.length, 0);
+    assert.equal((await fetch(api(p))).status,403);
+    await click(p,'Pickups');
+    await txt(p,'No pickups yet').waitFor();
     console.log('PASS blank persistence, failed fetch retry and switching during a write');
   }
   assert.deepEqual(errors, []);

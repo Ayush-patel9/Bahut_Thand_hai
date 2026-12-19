@@ -335,3 +335,18 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .item-line .button:disabled { opacity:1; color:var(--muted); }
 .breakdown .item-line .button:not(:disabled):hover { background:#eae1fc; }
 .dialog-body .choices label { cursor:pointer; }
+
+.dispatch {display:grid;gap:16px;font-size:14px;overflow-wrap:anywhere}
+.dispatch .panel {padding:20px;line-height:1.55}
+.dispatch h2,.dispatch h3 {margin:8px 0;font-size:17px}
+.dispatch label,.dispatch small {display:block;margin:10px 0}
+.dispatch input:not([type=checkbox]),.dispatch select {border:1px solid #dbd6e2;border-radius:8px;background:white;min-height:40px;padding:6px 10px;max-width:100%;color:inherit}
+.dispatch input[type=checkbox]{accent-color:#6045b7}
+.dispatch .select-wrap,.dispatch label {max-width:100%;min-width:0}
+.dispatch select{padding-right:32px}
+.dispatch summary{margin:12px 0;cursor:pointer;color:#603691;font-weight:700}
+.dispatch .field-row,.dispatch .heat{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.dispatch .field-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.dispatch .heat{justify-content:space-between;margin:5px 0;padding:10px;border-radius:8px}
+.dispatch .field-record{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+@media(max-width:850px){.dispatch .field-columns{grid-template-columns:minmax(0,1fr)}.dispatch{grid-template-columns:minmax(0,1fr)}}

@@ -47,6 +47,7 @@ await act(other,'claim',{...b.claim,volunteer:'Driver '+(1-win%2)});
 const second=state.pickups[0].id;
 await act(driver,'collect',{targetId:first});
 await act(other,'collect',{targetId:second});
+const secondCode=state.pickups.find(p=>p.id===second).handoff;
 for(const [r,quantity] of [[a,15],[b,45]]) {
   await act(r.shelter,'edit-request',{targetId:r.claim.requestId,quantity,priority:'Urgent'});
 }
@@ -56,7 +57,7 @@ const proposalId=state.pickups.find(p=>p.id===first).proposal.id;
 await act(driver,'accept-plan',{targetId:first,proposalId});
 for(const p of state.pickups){
   const dest=routes.find(r=>r.claim.requestId===p.requestId);
-  await act(dest.shelter,'deliver',{targetId:p.id,received:p.quantity});
+  await act(dest.shelter,'deliver',{targetId:p.id,received:p.quantity,handoff:p.id===second?secondCode:p.handoff});
 }
 const accepted=state.requests.reduce((n,r)=>n+r.deliveredOnTime,0);
 assert.equal(accepted,60);

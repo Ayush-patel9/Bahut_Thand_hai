@@ -33,7 +33,7 @@ Resources:
       Runtime: nodejs22.x
       Handler: server/lambda.handler
       CodeUri: .deploy/lambda/
-      Timeout: 10
+      Timeout: 30
       MemorySize: 256
       Environment:
         Variables:
@@ -42,10 +42,15 @@ Resources:
         - Statement:
             - Effect: Allow
               Action:
+                - dynamodb:Scan
                 - dynamodb:GetItem
                 - dynamodb:PutItem
               Resource: !GetAtt WorkspaceTable.Arn
       Events:
+        ExpireLeases:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
         App:
           Type: HttpApi
           Properties:

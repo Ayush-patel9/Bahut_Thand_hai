@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 
 export function dynamoClient() {
   const endpoint = process.env.DYNAMODB_ENDPOINT;
@@ -22,12 +22,24 @@ function dynamoStore(table) {
   const client = DynamoDBDocumentClient.from(dynamoClient());
   return {
     mode: process.env.WARMROUTE_DATABASE_LABEL || (process.env.DYNAMODB_ENDPOINT ? 'DynamoDB local' : 'Amazon DynamoDB'),
+    async *due(now) {
+      let cursor;
+      do {
+        const page=await client.send(new ScanCommand({TableName:table,ExclusiveStartKey:cursor,
+          ProjectionExpression:'id',FilterExpression:'nextExpiry <= :now',ExpressionAttributeValues:{':now':now}}));
+        for(const item of page.Items)yield item.id;
+        cursor=page.LastEvaluatedKey;
+      }while(cursor);
+    },
     async get(id) {
       const result = await client.send(new GetCommand({ TableName: table, Key: { id }, ConsistentRead: true }));
       return result.Item?.workspace;
     },
     async put(id, workspace, expectedVersion) {
       const item = { id, version: workspace.version, workspace };
+      if(id.startsWith('auth:'))item.expiresAt=Math.floor(Date.now()/1000)+300;
+      const due=workspace.pickups?.filter(p=>p.status==='claimed' && p.expiresAt).map(p=>p.expiresAt).sort();
+      if(due?.length)item.nextExpiry=due[0];
       if (workspace.mode === 'demo') item.expiresAt = Math.floor(Date.now() / 1000) + 14 * 86400;
       try {
         await client.send(new PutCommand({

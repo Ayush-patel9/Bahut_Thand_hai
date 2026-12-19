@@ -213,7 +213,7 @@ export function workspaceView(workspace, storage, now = new Date().toISOString()
 
   return {
     mode: workspace.mode, version: workspace.version, updatedAt: workspace.updatedAt, storage,
-    checkedAt: now, stock, requests, matches, pickups, activity: workspace.activity,
+    checkedAt: now, pledges:workspace.pledges??[], stock, requests, matches, pickups, activity: workspace.activity,
   };
 }
 
@@ -277,6 +277,33 @@ export function applyCommand(workspace, command, now, extraIds = []) {
   let message;
 
   switch (command.type) {
+    case 'pledge': {
+      const lot=findRow(next.stock,command.stockId,'Receiving lot');
+      const amount=quantity(command.quantity);
+      next.pledges??=[];
+      next.pledges.push({id:command.id,stockId:lot.id,quantity:amount,status:'pending',at:now});
+      message='Pledged '+amount+' '+lot.item+' at '+lot.name+'. Awaiting inspection.';
+      break;
+    }
+    case 'cancel-pledge':
+    case 'receive-pledge': {
+      const pledge=findRow(next.pledges||[],command.targetId,'Pledge');
+      if(pledge.status!=='pending')throw new DomainError('Pledge already resolved.',409);
+      const lot=findRow(next.stock,pledge.stockId,'Receiving lot');
+      if(command.type==='receive-pledge'){
+        if(command.inspected!==true)throw new DomainError('Inspect before accepting.');
+        const count=quantity(command.quantity);
+        if(count>pledge.quantity || lot.quantity+count>999)throw new DomainError('Check accepted quantity and lot capacity.');
+        lot.quantity+=count;
+        pledge.accepted=count;
+        pledge.status='received';
+        message=lot.name+' inspected and accepted '+count+' of '+pledge.quantity+' '+lot.item+'.';
+      }else{
+        pledge.status='cancelled';
+        message='Cancelled pending pledge at '+lot.name+'.';
+      }
+      break;
+    }
     case 'invite': {
       if (command.role !== 'coordinator' || !command.hash) throw new DomainError('Coordinator only.',403);
       const role = choice(command.inviteRole,['volunteer','shelter'],'Role');

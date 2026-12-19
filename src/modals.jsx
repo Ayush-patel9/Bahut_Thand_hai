@@ -1,3 +1,4 @@
+import {ScanCode,Passkey} from './Verify.jsx';
 import { SIZES,travelMinutes } from '../server/domain.mjs';
 import {nextTask} from './tasks.mjs';
 import { useState } from 'react';
@@ -114,7 +115,7 @@ export function ClaimDialog({ modal, onClose, submit, busy, error }) {
   );
 }
 
-export function HandoffDialog({ modal, onClose, submit, busy, error }) {
+export function HandoffDialog({ privateDrive,modal, onClose, submit, busy, error }) {
   const { pickup, match } = modal;
   const isReturn = modal.kind === 'return';
   const returned = pickup.returned ?? 0;
@@ -125,7 +126,7 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
       <form onSubmit={(event) => {
         event.preventDefault();
         const amount = event.currentTarget.elements.amount.valueAsNumber;
-        const command = isReturn ? { type: 'return-items', totalReturned: amount } : { type: 'deliver', received: amount, condition:event.currentTarget.elements.condition.value };
+        const command = isReturn ? { type: 'return-items', totalReturned: amount } : { type: 'deliver', received: amount, handoff:event.currentTarget.elements.handoff?.value, condition:event.currentTarget.elements.condition.value };
         submit({ ...command, targetId: pickup.id },
           isReturn ? 'Returned items are available again.' : 'Delivery recorded. The plan is up to date.');
       }}>
@@ -133,6 +134,7 @@ export function HandoffDialog({ modal, onClose, submit, busy, error }) {
           <input name="amount" type="number" inputMode="numeric" required autoFocus
             min={isReturn ? returned + 1 : 0} max={maximum} aria-describedby="handoff-hint" />
         </label>
+         {privateDrive && !isReturn && <ScanCode/>}
          {!isReturn && <label>Inspection result<Select name="condition">{['Usable','Damaged','Wrong size','Other'].map(c=><option key={c}>{c}</option>)}</Select></label>}
         <label className="confirm"><input type="checkbox" required/>I checked the handoff location and counted the usable items.</label>
         <p className="form-hint" id="handoff-hint">{isReturn
@@ -196,6 +198,8 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
   const demo=workspace.member.role==='demo';
   return (
     <Dialog title="Workspace access" description={demo?'Demo links allow everyone to edit. Create a blank workspace for private roles.':'Private drive. Keep your own link private. Each invite grants access to this drive.'} onClose={onClose} busy={busy}>
+      {!demo && !workspace.member.passkey && <Passkey register id={url.split('workspace=')[1]}/>}
+      {workspace.member.passkey && <p>Passkey enabled. Use this workspace URL to sign in again.</p>}
       {workspace.member.role==='coordinator' && <>
         <label>Invite a team member<Select value={scope} onChange={e=>{setLink('');setScope(e.target.value)}}>
           <option value="volunteer">Volunteer</option>
@@ -203,8 +207,8 @@ export function WorkspaceDialog({ workspace,invite,url, onClose, create, busy, e
         </Select></label>
         <Button onClick={async()=>{try{setLink(await invite(scope==='volunteer'?'volunteer':'shelter',scope));setProblem('')}catch(e){setProblem(e.message)}}}>Create private invitation</Button>
         <ErrorMessage message={problem}/>
-        <p>Save your coordinator link privately to reopen this drive on another device.</p>
-        <Button onClick={()=>navigator.clipboard.writeText(url+'&key='+sessionStorage.getItem('access-'+url.split('workspace=')[1])).then(()=>setProblem('Coordinator link copied.')).catch(()=>setProblem('Clipboard unavailable.'))}>Copy my coordinator link</Button>
+        {!workspace.member.passkey && <><p>Save your coordinator link privately to reopen this drive on another device.</p>
+        <Button onClick={()=>navigator.clipboard.writeText(url+'&key='+sessionStorage.getItem('access-'+url.split('workspace=')[1])).then(()=>setProblem('Coordinator link copied.')).catch(()=>setProblem('Clipboard unavailable.'))}>Copy my coordinator link</Button></>}
       </>}
       {(demo || link) && <div className="share-field">
         <input aria-label="Workspace link" readOnly value={link || url} onFocus={(event) => event.currentTarget.select()} />

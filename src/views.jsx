@@ -1,3 +1,4 @@
+import {DriverCode} from './Verify.jsx';
 import {Gap} from './Gap.jsx';
 import { Load, Needs } from './drive.jsx';
 import { useState } from 'react';
@@ -297,6 +298,7 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
         {entry.status==='in_transit' && entry.eta && <span>Estimated arrival <ScheduleTime at={entry.eta}/></span>}
         {entry.surplus>0 && <span className="time-overdue">{entry.surplus} surplus · keep with driver</span>}
         {entry.proposal && <span>{entry.proposal.preview} Awaiting driver approval.</span>}
+        {entry.handoff && <DriverCode code={entry.handoff}/>}
         {entry.receipt?.verified && <span>Shelter confirmed · {entry.receipt.id.slice(0,8)}</span>}
         {entry.unaccounted > 0 && <span className="time-overdue">{entry.unaccounted} still to account for</span>}
       </div>

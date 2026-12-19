@@ -1,3 +1,4 @@
+import {sweep} from './sweep.mjs';
 import { api } from './api.mjs';
 import { makeStore } from './store.mjs';
 import { staticResponse } from './static.mjs';
@@ -5,11 +6,16 @@ import { staticResponse } from './static.mjs';
 const store = makeStore();
 
 export async function handler(event) {
+  if(event.source==='aws.events' && !event.requestContext) {
+    const result=await sweep(store);
+    console.info('Reservation sweep',result);
+    return result;
+  }
   const path = event.rawPath;
   const method = event.requestContext.http.method;
   if (path.startsWith('/api/')) {
     const body = event.isBase64Encoded ? Buffer.from(event.body || '', 'base64').toString('utf8') : event.body;
-    return api({ authorization: event.headers?.authorization, method, path, body }, store);
+    return api({ origin:event.headers?.origin, expected:process.env.WARMROUTE_ORIGIN || 'https://'+event.requestContext.domainName, authorization: event.headers?.authorization, method, path, body }, store);
   }
   const response = await staticResponse(path, method);
   if (!Buffer.isBuffer(response.body)) return response;
