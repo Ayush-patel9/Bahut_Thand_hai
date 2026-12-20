@@ -102,7 +102,7 @@ async function main() {
         await next(laptop);
         const drive = await readDrive(site, id);
         const run = drive.pickups.find((p) => p.stockId === 'lot-blankets' && p.status === 'claimed');
-        await say(`Two volunteers tap Take at once. One wins: this time, ${run.volunteer}.`, 3);
+        await say(`Two volunteers' claims go in at once. One wins: this time, ${run.volunteer}.`, 3);
         await still(laptop, '2-one-winner');
         await visit(phone, `${site}/#workspace=${id}&run=${run.id}`);
         await phone.getByTestId('run-card').waitFor();
@@ -148,7 +148,7 @@ async function main() {
         const [, accepted, refused] = text.match(/(\d+) got one\. (\d+) were told/) ?? [];
         await say(`${accepted} got one. ${refused} were told none were left. Nobody was promised the 21st.`, 5);
         await say('Each change saves the drive and its passbook line in one DynamoDB transaction.', 4);
-        await say('API Gateway and Lambda run it. One SAM template builds it.', 3);
+        await say('On AWS: API Gateway, Lambda and DynamoDB, from one SAM template.', 3);
         console.log('story step at the end:', await stepOf(laptop), '| taps:', accepted, 'yes,', refused, 'no');
       },
     });
