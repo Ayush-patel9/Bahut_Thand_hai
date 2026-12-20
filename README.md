@@ -44,7 +44,7 @@ flowchart LR
 
 [AWS SAM](template.yaml) builds the handler that serves the page and enforces the inventory rules. A DynamoDB [transaction](server/store.mjs) saves the new drive and a passbook line together. If someone else saved first, the server reads the latest plan and checks the claim again. An ordinary claim tied to a stale plan is refused. The dare asks for a single unit against the current count.
 
-**Deployment status** — We tested the SAM-built Lambda handler locally with ExtendDB, which implements the DynamoDB API. [Recording evidence](docs/evidence/recording.json) and [deployment steps](docs/release/aws.md) show the boundary. There is no verified cloud deployment.
+**Deployment status** — The SAM-built stack is deployed in `ap-south-1` (Mumbai): [open the live story](https://qhlgxb26me.execute-api.ap-south-1.amazonaws.com/?new=story). On 20 December 2026 the [live check](docs/evidence/live-2026-12-20.json) at commit `604e5c0` reported Amazon DynamoDB as storage. 25 taps for 20 blankets gave 20 accepted, 5 refused and 0 unanswered, the story finished with a matching tally, and claims took 205 ms at the median and 426 ms at p95. The film was recorded on the same SAM-built handler running locally with ExtendDB, which implements the DynamoDB API ([recording evidence](docs/evidence/recording.json)). See the [deployment steps](docs/release/aws.md).
 
 ## Scope and limits
 

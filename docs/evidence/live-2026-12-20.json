@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-20T17:42:19.519Z",
+  "target": "deployed",
+  "region": "ap-south-1",
+  "code": "604e5c0",
+  "checks": {
+    "storage": "Amazon DynamoDB",
+    "commit": "604e5c0",
+    "drives": {
+      "ownCreated": true,
+      "blankPrivateRefused": true
+    },
+    "compression": {
+      "page": "br",
+      "script": "br",
+      "scriptCache": "public, max-age=31536000, immutable"
+    },
+    "taps": {
+      "sent": 25,
+      "logged": 20,
+      "accepted": 20,
+      "refused": 5,
+      "unsent": 0,
+      "allAnsweredMs": 7776,
+      "tallyOk": true,
+      "counted": 20
+    },
+    "timing": {
+      "reads": {
+        "n": 50,
+        "p50": 206,
+        "p95": 1028
+      },
+      "claims": {
+        "n": 20,
+        "p50": 205,
+        "p95": 426
+      }
+    },
+    "firstScreen": {
+      "en": {
+        "bytes": 245400
+      },
+      "hi": {
+        "bytes": 503770
+      },
+      "bn": {
+        "bytes": 401686
+      }
+    },
+    "story": {
+      "receipts": [
+        [
+          "need-asha",
+          7,
+          1
+        ],
+        [
+          "need-seva",
+          12,
+          0
+        ]
+      ],
+      "finished": true,
+      "tallyOk": true,
+      "lines": 11,
+      "reloadKeptVersion": true
+    },
+    "throttled": 0
+  }
+}

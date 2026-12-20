@@ -11,7 +11,7 @@ These notes record how WarmRoute works and why: the data contract, the write rul
 | Passbook | Every accepted change writes the drive and one ledger line in the same transaction ([server/ledger.mjs](../server/ledger.mjs)). `GET /api/workspaces/<id>/ledger` returns the lines and the tally. |
 | Write rule | A lost conditional write is read again and retried up to 14 times with random exponential backoff. After that the API answers 409 with `retry: true`, and the browser may send the same action ID again. |
 | Following changes | The browser sends `?known=<version>` every 2 seconds while the drive changed in the last 10 minutes and every 15 seconds otherwise, and stops while the tab is hidden. The server answers `{"unchanged": true}` when nothing moved. |
-| Deployment | Verified locally with SAM CLI and ExtendDB. No cloud deployment or budget created during this run. See [Deployment](#deployment). |
+| Deployment | Verified locally with SAM CLI and ExtendDB, then deployed to `ap-south-1` and checked live on 20 December 2026 at commit `604e5c0` ([live check](evidence/live-2026-12-20.json)). See [Deployment](#deployment). |
 | Tests | `npm test` 156 of 156 pass. `WARMROUTE_STORAGE=file npm test` 155 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. `npm run stress:ci` 304 checks pass. |
 | Driver's yes | A proposed change of plan records what it rests on: the run and every shelter's need for the same item. The driver's yes still applies after unrelated changes (another item claimed, an expiry) if those are unchanged and the change gives exactly the legs the driver was shown. Otherwise it is refused with 409 and the coordinator proposes again. |
 
@@ -330,7 +330,7 @@ flowchart LR
 
 ## Deployment
 
-SAM validation, the Mumbai build and a local test of the packaged Lambda handler passed. STS had no configured credentials. Cloud deployment, the budget email and live checks remain unverified. The [release runbook](release/aws.md) contains the commands and required change-set review for `warmroute-winter` in `ap-south-1`.
+SAM validation, the Mumbai build and a local test of the packaged Lambda handler passed. STS had no configured credentials at that point. The stack was deployed afterwards and the live check on 20 December 2026 passed ([evidence](evidence/live-2026-12-20.json)). The budget email is not verified here. The [release runbook](release/aws.md) contains the commands and required change-set review for `warmroute-winter` in `ap-south-1`.
 
 Run `node scripts/live-checks.mjs --local` for [local evidence](evidence/local-2026-12-20.json). The live option requires the storage name, the package revision at health and in the footer, the exact result of the 25 claims, the two receipts, and a matching passbook. Its dated output must be reviewed before publication.
 
@@ -468,7 +468,7 @@ Concurrency tests synchronize the first two reads to force both writes to start 
 | Reconciliation | At afc6f81 a recorded count could not be corrected. Receipt corrections and incident reports were added later: see [Receipt corrections and incident reports](#receipt-corrections-and-incident-reports). Returning stock is cumulative and tied to the original batch. |
 | Record management | Create and constrained edits are implemented for stock and requests. Bulk imports, archiving, a configurable item list and shelter and volunteer directories were added later: see [Bulk imports and record management](#bulk-imports-and-record-management) and [Shelter and volunteer directories](#shelter-and-volunteer-directories). There is no workspace listing. The UI remembers one workspace ID at a time, and older links still identify their own workspaces. |
 | Persistence and scale | Each workspace is one bounded item, so all changes contend on one version and read/write the full workspace. The activity list is bounded, and old released pickups can be pruned once the pickup cap is reached. CSV is a snapshot of retained records. |
-| Deployment and evidence | AWS infrastructure is described and packaged locally, and not deployed. GitHub Actions checks builds, storage, concurrency, browser workflows and the story. Deployment and submission are left to the team lead. |
+| Deployment and evidence | AWS infrastructure is described, packaged locally and deployed to `ap-south-1`; the live check is in `evidence/live-2026-12-20.json`. GitHub Actions checks builds, storage, concurrency, browser workflows and the story. Deployment and submission are left to the team lead. |
 | Licensing and credits | MIT [LICENSE](../LICENSE) at the root since 20 December 2026. Third-party credits are in [CREDITS.md](../CREDITS.md). |
 
 If the next task changes claims, delivery, or return behavior, start with the domain rules, the API action schema, and the matching UI action in `src/views.jsx` or `src/modals.jsx`. Preserve the distinction between an open reservation, actual delivered quantity, and physical stock returned. For a change to scheduling or planning, check both `workspaceView` and claim validation because the server uses the same current plan to generate suggestions and to accept claims.
