@@ -27,7 +27,8 @@ export function Passbook({ id, workspace, go }) {
   const rows = useMemo(() => (ledger && lot ? passbookRows(ledger.lines, lot.id) : []), [ledger, lot]);
   const shown = rows.filter((row) => quiet || !row.quiet);
   const ordered = oldestFirst ? shown : [...shown].reverse();
-  const tally = ledger?.tally;
+  const full = ['coordinator', 'demo'].includes(workspace.member?.role);
+  const tally = ledger?.through === workspace.version && ledger.tally;
   return (
     <section className="sheet passbook" aria-labelledby="passbook-title">
       <h1 id="passbook-title">{t('Passbook')}</h1>
@@ -42,21 +43,22 @@ export function Passbook({ id, workspace, go }) {
         <Button onClick={() => setQuiet(!quiet)} aria-pressed={quiet}>{t('Show changes that moved nothing')}</Button>
       </div>}
       {tally && tally.ok !== undefined && <p className={`pb-tally ${tally.ok === false ? 'pb-bad' : ''}`} role="status">
-        {tally.ok === true && ((tally.lines ?? ledger.lines.length) === 1 ? t('The passbook adds up: {lines} line, through change {through}.', { lines: 1, through: tally.through }) : t('The passbook adds up: {lines} lines, through change {through}.', { lines: tally.lines ?? ledger.lines.length, through: tally.through }))}
+        {tally.ok === true && !full && t('The whole drive adds up. Only your lines are shown.')}
+        {tally.ok === true && full && ((tally.lines ?? ledger.lines.length) === 1 ? t('The passbook adds up: {lines} line, through change {through}.', { lines: 1, through: tally.through }) : t('The passbook adds up: {lines} lines, through change {through}.', { lines: tally.lines ?? ledger.lines.length, through: tally.through }))}
         {tally.ok === false && t('The passbook and the count disagree. No stamp until it is fixed.')}
         {tally.ok === null && (tally.reason ?? t('This passbook cannot be added up from its first line.'))}
       </p>}
       {lot && ledger && <table className="pb">
         <caption>{t('{point}: {item}', { point: lot.name, item: t(lot.item) })}</caption>
-        <thead><tr><th scope="col">{t('Time')}</th><th scope="col">{t('What happened')}</th><th scope="col" className="num">{t('Units')}</th><th scope="col" className="num left">{t('Left on the shelf')}</th></tr></thead>
+        <thead><tr><th scope="col">{t('Time')}</th><th scope="col">{t('What happened')}</th><th scope="col" className="num">{t('Units')}</th>{full && <th scope="col" className="num left">{t('Left on the shelf')}</th>}</tr></thead>
         <tbody>
           {ordered.map((row) => <tr key={row.key} data-quiet={row.quiet ? '' : undefined}>
             <td><time dateTime={row.line.at}>{dateTime(row.line.at, { timeStyle: 'short' })}</time></td>
             <td>{row.text}</td>
             <td className="num">{row.units ? formatNumber(row.units) : '–'}</td>
-            <td className="num left">{formatNumber(row.shelf)}</td>
+            {full && <td className="num left">{formatNumber(row.shelf)}</td>}
           </tr>)}
-          {!ordered.length && <tr><td colSpan={4}>{t('No lines for this lot yet.')}</td></tr>}
+          {!ordered.length && <tr><td colSpan={full ? 4 : 3}>{t('No lines for this lot yet.')}</td></tr>}
         </tbody>
       </table>}
       {go && <p className="pb-foot"><Button onClick={() => go('tonight')}>{t('Back to Tonight')}</Button></p>}

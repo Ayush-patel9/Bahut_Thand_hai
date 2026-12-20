@@ -286,3 +286,12 @@ test('the directory is bounded and records stay small', async () => {
   assert.equal(extra.status, 409);
   assert.ok(JSON.stringify(d.state()).length < 60000);
 });
+
+test('an approved write-off releases the volunteer for their next run', async () => {
+  const { liveLoad } = await import('./directory.mjs');
+  const row = {id:'leg', owner:'v', status:'delivered', quantity:8, received:7};
+  const drive = {pickups:[row]};
+  assert.equal(liveLoad(drive, 'v').length, 1);
+  row.writtenOff=1;
+  assert.equal(liveLoad(drive, 'v').length, 0);
+});

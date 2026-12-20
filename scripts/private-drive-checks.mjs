@@ -92,6 +92,9 @@ try{
   await write(other,'Confirm claim');
   for(const p of [first,other]){
     await refresh(p);
+    await click(p,'Passbook');
+    await p.getByText('The whole drive adds up. Only your lines are shown.').waitFor();
+    assert.equal(await p.locator('table.pb .left').count(), 0, 'a scoped book has no shelf total');
     await click(p,'Pickups');
     await write(p,'Mark collected');
   }
@@ -123,6 +126,8 @@ try{
     await row(driver).getByText('Show handoff QR').click();
     const qr=row(driver).getByAltText('Delivery verification QR');
     await qr.waitFor();
+    await qr.evaluate(img => img.decode());
+    assert.ok(await qr.evaluate(img => img.naturalWidth === img.clientWidth), 'QR modules render at native size');
     const png=await qr.screenshot();
     if(count===15)await shot(driver,'qr');
     await refresh(receiver);

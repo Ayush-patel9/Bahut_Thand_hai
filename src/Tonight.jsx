@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useMemo, useState } from 'react';
 import { Statement } from './Statement.jsx';
 import { StoryBar } from './StoryBar.jsx';
 import { RunCard } from './RunCard.jsx';
@@ -8,7 +8,7 @@ import { passbookRows } from './passbook-text.mjs';
 import { usePassbook } from './Passbook.jsx';
 import { getJson, ledgerPath } from './client.mjs';
 import { storyDrive } from './features.mjs';
-import { storyRuns } from './story.mjs';
+import { followsStory } from './story.mjs';
 import { dateTime, formatNumber, t } from './i18n.mjs';
 import { ErrorMessage } from './ui.jsx';
 
@@ -41,7 +41,7 @@ export function needsYou(workspace, now = new Date().toISOString()) {
       action: { label: t('Open run'), run: rootOf(p) } });
   }
   for (const p of workspace.pickups) {
-    if (p.unaccounted > 0) items.push({ key: `missing-${p.id}`, rank: 3, text: t('{count} {item} not accounted for, last with {name}.', { count: p.unaccounted, item: itemOf(workspace, p.stockId), name: p.volunteer }),
+    if (p.unaccounted > 0) items.push({ key: `missing-${p.id}`, rank: 3, text: t('{count} short at {shelter}, last with {name}.', { count: p.unaccounted, shelter: shelterName(workspace, p.requestId), name: p.volunteer }),
       action: { label: t('Open run'), run: rootOf(p) } });
   }
   for (const r of workspace.requests) {
@@ -101,13 +101,17 @@ function CoordinatorTonight({ id, workspace, go, open, perform, refresh, busy, s
   // The story has at most one unsplit blanket run. A drive with more (the 25-tap dare's drive, or claims made by hand)
   // is no longer the story, so the bar would only misread it.
   const story = storyDrive(workspace) && !skipped &&
-    !workspace.pickups.some(p => p.claimedQuantity || p.returnExpected) && storyRuns(workspace).filter((p) => !p.revision).length <= 1;
+    followsStory(workspace);
+  const stamp = useRef(null);
+  useEffect(() => {
+    if (stamped && matchMedia('(max-width: 640px)').matches) stamp.current?.scrollIntoView({ block: 'center' });
+  }, [stamped, tally]);
   const ready = workspace.matches.length;
 
   const footer = (
     <>
       <button className="btn alt" type="button" data-testid="tally" disabled={tallying} onClick={tallyNow}>{tallying ? t('Adding it up…') : t('Tally now')}</button>
-      {stamped && <div className="stamp" data-fresh="" data-testid="stamp" role="status">
+      {stamped && <div ref={stamp} className="stamp" data-fresh="" data-testid="stamp" role="status">
         <b lang="hi">हिसाब बराबर</b>
         <span>{t('Tallied, {counted} of {logged}', { counted: counted?.counted ?? lot.quantity, logged: lot.quantity })}</span>
         <small>{tally.lines === 1 ? t('{lines} passbook line', { lines: 1 }) : t('{lines} passbook lines', { lines: tally.lines })}</small>

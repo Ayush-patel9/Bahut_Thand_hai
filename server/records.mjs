@@ -238,6 +238,11 @@ export function importCommand(next, command, now, tools) {
     id: `imp-${stamp}-${row}`, ...entry, importId: command.id,
     ...(kind === 'requests' ? { verifiedAt: now, createdAt: now } : { createdAt: now, loggedQuantity: entry.quantity }),
   }));
+  const ids = new Set([...next.stock, ...next.requests].map(e => e.id));
+  for (const { id } of entries) {
+    if (ids.has(id)) throw new tools.DomainError('Record ID already used. Refresh and retry.', 409);
+    ids.add(id);
+  }
   (kind === 'stock' ? next.stock : next.requests).unshift(...entries);
   const skipped = plan.rows.length - accepted.length;
   next.imports = [{

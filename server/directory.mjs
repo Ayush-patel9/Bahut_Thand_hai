@@ -10,7 +10,7 @@ const MAX_ASSIGNMENTS = 5;
 
 export const liveLoad = (workspace, actor, exceptId) => workspace.pickups.filter((p) => p.owner === actor && p.id !== exceptId &&
   (['claimed', 'in_transit', 'return_due'].includes(p.status) ||
-   (p.status === 'delivered' && p.quantity > (p.received ?? p.quantity) + (p.returned ?? 0))));
+   (p.status === 'delivered' && p.quantity > (p.received ?? p.quantity) + (p.returned ?? 0) + (p.writtenOff ?? 0))));
 
 const sameShelter = (shelter, request) => request.shelterId ? request.shelterId === shelter.id
   : request.name.trim().toLowerCase() === shelter.name.trim().toLowerCase() && request.area.trim().toLowerCase() === shelter.area.trim().toLowerCase();

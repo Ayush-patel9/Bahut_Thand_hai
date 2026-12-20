@@ -162,6 +162,9 @@ export function tally(workspace, entries) {
   }
   const live = accounts(workspace);
   const { book, problems, through } = replay(entries);
+  for (const stockId of book.keys()) {
+    if (!live.has(stockId)) problems.push({ version: through, stockId, reason: 'unknown lot' });
+  }
   if (through !== workspace.version) problems.push({ version: through, reason: `passbook stops at ${through}, drive is at ${workspace.version}` });
   const lots = workspace.stock.map((lot) => {
     const want = live.get(lot.id) ?? new Map(), got = book.get(lot.id) ?? new Map();

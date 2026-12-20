@@ -295,7 +295,7 @@ export function Registry({ runs, focus,workspace, type, open, go, busy, perform,
         {entries.length ? (
           <ul className="records-list">
             {entries.map((entry,index) => type === 'pickups'
-              ? <PickupRow member={member} group={entry.revision && !entries.slice(0,index).some(p=>p.revision?.changeId===entry.revision.changeId) &&
+              ? <PickupRow openRun={runs ? go : null} member={member} group={entry.revision && !entries.slice(0,index).some(p=>p.revision?.changeId===entry.revision.changeId) &&
                 <Load workspace={workspace} legs={workspace.pickups.filter(p=>p.revision?.changeId===entry.revision.changeId)}/>} key={entry.id} entry={entry} source={stockById.get(entry.stockId)} request={requestsById.get(entry.requestId)}
                 busy={busy} perform={perform} open={open} isDemo={workspace.mode === 'demo'} asksDriver={workspace.variant === 'story'} />
               : <RecordRow editable={manage || member.scope===entry.id} manage={manage} key={entry.id} type={type} entry={entry} onEdit={() => open({ kind: info.modal, entry })}
@@ -329,7 +329,7 @@ function RecordRow({ editable, manage, entry, type, onEdit, onArchive }) {
   );
 }
 
-function PickupRow({ member,group, entry, source, request, busy, perform, open, isDemo, asksDriver }) {
+function PickupRow({ openRun, member,group, entry, source, request, busy, perform, open, isDemo, asksDriver }) {
   const [count, setCount] = useState(null);
   const value = count?.promised === entry.quantity ? count.value : String(entry.quantity);
   const counted = value === '' ? NaN : Number(value);
@@ -368,6 +368,8 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
         {short ? entry.received === 0 ? t('None received') : t('Partly delivered') : t(statusNames[status])}
       </Pill>
       <div className="pickup-actions">
+        {openRun && ['claimed', 'in_transit'].includes(entry.status) &&
+          <Button onClick={() => openRun('run', entry.revision?.rootId ?? entry.id)}>{t('Open run')}</Button>}
         {entry.status === 'claimed' && (driver || manage) && <>
           {entry.missed
             ? <Button variant="primary" disabled={busy} onClick={() => perform('reopen', entry)}>{t("Reopen pickup")}</Button>

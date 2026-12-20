@@ -19,7 +19,7 @@ export function statementRows({ lot, holders, pickups, requests }) {
       road: () => [t('With {name}', { name: person }), t('On the way to {shelter}', { shelter: shelter(p?.requestId) })],
       back: () => [t('With {name}', { name: person }), t('Coming back to {point}', { point: lot.name })],
       shelter: () => [shelter(id), t('Confirmed on arrival')],
-      missing: () => [t('Short, reason not yet given'), t('Last with {name}', { name: person })],
+      missing: () => [p?.receiptCondition === 'Damaged' ? t('Damaged') : t('Short, reason not yet given'), t('Last with {name}', { name: person })],
       notfound: () => [t('Not found at pickup'), t('Logged at {point}, not on the shelf', { point: lot.name })],
       lost: () => [t('Damaged or lost'), t('Written off with a reason')],
     }[lane]?.() ?? [account, ''];

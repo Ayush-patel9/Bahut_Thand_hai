@@ -367,3 +367,9 @@ test('the downloadable templates and samples pass their own validation', async (
   const failure = await d.send(d.key, 'import-records', { kind: 'stock', rows });
   assert.match(failure.error, /Row 4:/);
 });
+
+test('repeated source row numbers cannot give two distinct lots the same id', async () => {
+  const d = await drive();
+  await bulk(d, 'stock', [stockRow(1, { _row: 2 }), stockRow(2, { _row: 2 })], {}, 409);
+  assert.equal(d.state().stock.length, 0);
+});

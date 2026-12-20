@@ -10,6 +10,8 @@ export function expired(state,now){
     if(p.status==='claimed' && p.expiresAt && p.expiresAt<=now)
       next=applyCommand(next,{type:'expire',id:randomUUID(),targetId:p.id,role:'system',actor:'clock'},now);
   }
+  // All due releases are one conditional save and one passbook line.
+  if (next !== state) next.version = state.version + 1;
   return next;
 }
 export async function sweep(store,now=new Date().toISOString()){
@@ -20,7 +22,7 @@ export async function sweep(store,now=new Date().toISOString()){
     const next=expired(state,now);
     let latest=state;
     if(next!==state && await commitWorkspace(store,{id,before:state,after:next,action:{type:'expire'},actor:{role:'system',actor:'clock'},at:now})){
-      released+=next.version-state.version;
+      released += state.pickups.filter(p => p.status === 'claimed' && p.expiresAt && p.expiresAt <= now).length;
       latest=next;
       await clearEnded(store,id,state,next);
       await notify(store,id,state,next,{type:'expire',actor:'clock'});

@@ -34,3 +34,26 @@ export function storyPeople(workspace) {
   const other = winner ? NAMES.find((name) => name !== winner) ?? NAMES[1] : null;
   return { winner, other };
 }
+
+// Manual edits take the drive out of the scripted scenario. In particular, the
+// final story button may resolve only the single damaged blanket in this example.
+export function followsStory(workspace) {
+  const lot = workspace.stock.find(s => s.id === STORY_LOT);
+  if (lot?.quantity !== 20 || lot.notFound || lot.archived) return false;
+  const runs = storyRuns(workspace);
+  if (runs.some(p => p.claimedQuantity || p.returnExpected || p.returned || !NAMES.includes(p.volunteer))) return false;
+  if (!runs.length) return lot.available === 20;
+  if (!runs.some(p => p.revision)) {
+    return runs.length === 1 && runs[0].quantity === 20 && runs[0].requestId === FIRST &&
+      ['claimed', 'in_transit'].includes(runs[0].status);
+  }
+  const first = runs.find(p => p.requestId === FIRST);
+  const second = runs.find(p => p.requestId === SECOND);
+  if (runs.length !== 2 || first?.quantity !== 12 || second?.quantity !== 8 ||
+      !first.revision || first.revision.changeId !== second.revision?.changeId) return false;
+  if (first.status !== 'in_transit' && (first.status !== 'delivered' || first.received !== 12)) return false;
+  if (second.status !== 'in_transit' && (second.status !== 'delivered' || second.received !== 7 ||
+      second.receiptCondition !== 'Damaged')) return false;
+  return (workspace.incidents ?? []).every(i => i.stockId !== STORY_LOT || i.status === 'resolved' ||
+    (i.pickupId === second.id && i.kind === 'damaged' && i.quantity === 1 && i.note === 'One blanket is torn.'));
+}

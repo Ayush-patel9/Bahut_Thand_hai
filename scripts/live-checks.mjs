@@ -106,7 +106,12 @@ try {
   const timing = await createDrive('demo');
   await call(`/api/workspaces/${timing.id}`);
   const reads = [];
-  for (let i = 0; i < 50; i++) reads.push((await timed(() => call(`/api/workspaces/${timing.id}`))).ms);
+  for (let i = 0; i < 50; i++) {
+    const { ms, result } = await timed(() => call(`/api/workspaces/${timing.id}`));
+    assert.equal(result.status, 200);
+    assert.equal(result.data.workspace.version, timing.workspace.version);
+    reads.push(ms);
+  }
   const claims = [];
   for (let i = 0; i < 20; i++) {
     const fresh = await createDrive('story');

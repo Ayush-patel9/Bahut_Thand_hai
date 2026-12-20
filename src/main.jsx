@@ -593,9 +593,9 @@ function App() {
           {workspace && page === 'runs' && registry('pickups')}
           {simple && page === 'posters' && <Posters workspace={workspace} id={session.id} go={go} />}
           {workspace && page === 'shelf' && <Shelf registry={registry} />}
-          {workspace && page === 'tonight' && <Tonight id={session.id} workspace={workspace} go={go} open={open} perform={perform} refresh={() => refresh(session.id)} busy={busy}
+          {workspace && page === 'tonight' && <Tonight key={session.id} id={session.id} workspace={workspace} go={go} open={open} perform={perform} refresh={() => refresh(session.id)} busy={busy}
             startOwn={() => create('own')} openDare={() => open({ kind: 'dare' })} />}
-          {workspace && page === 'passbook' && <Passbook id={session.id} workspace={workspace} go={go} />}
+          {workspace && page === 'passbook' && <Passbook key={session.id} id={session.id} workspace={workspace} go={go} />}
           {workspace && page === 'run' && <RunCard id={session.id} workspace={workspace} runId={focus} perform={perform} busy={busy} go={go} />}
           {workspace && page === 'receive' && <ReceiveCard workspace={workspace} requestId={focus} perform={perform} busy={busy} />}
           <Alerts workspace={workspace} id={session?.id}/>

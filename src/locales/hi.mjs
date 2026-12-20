@@ -1,6 +1,9 @@
 // Hindi translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "{promised} promised. The passbook accounts for {counted} of {logged}.": "{promised} देने का वादा हुआ। पासबुक में {logged} में से {counted} का हिसाब है।",
+  "{count} short at {shelter}, last with {name}.": "{shelter} में {count} कम मिले। आखिरी बार {name} के पास थे।",
+  "The whole drive adds up. Only your lines are shown.": "पूरे अभियान का हिसाब मिलता है। यहाँ सिर्फ़ आपकी पंक्तियाँ हैं।",
   "Local preview. This code only works on this computer.": "स्थानीय पूर्वावलोकन। यह कोड सिर्फ़ इसी कंप्यूटर पर काम करता है।",
   "Keep at the receiving desk. Anyone who scans can edit this drive.": "इसे सामान लेने की मेज़ पर रखें। स्कैन करने वाला कोई भी व्यक्ति इस अभियान में बदलाव कर सकता है।",
   "Scan to try the blanket story": "कंबलों की कहानी आज़माने के लिए स्कैन करें",
@@ -1525,8 +1528,8 @@ export default {
   "{what} cannot start with = + - or @.": "{what} = + - या @ से शुरू नहीं हो सकता।",
   "{winner} has them. {other} was offered the {count} jackets straight away.": "वे {winner} के पास हैं। {other} को तुरंत {count} जैकेट की पेशकश की गई।",
   "{winner} is on the road with all {count}. {shelter} calls: another group reached them, {need} is enough.": "{winner} सभी {count} लेकर रास्ते में हैं। {shelter} का फ़ोन आता है: एक और समूह उन तक पहुँच गया, {need} काफ़ी हैं।",
-  "{winner} picks them up": "{winner} उन्हें उठाते हैं",
-  "{winner} says yes": "{winner} हाँ कहते हैं",
+  "{winner} picks them up": "{winner} का पिकअप दर्ज करें",
+  "{winner} says yes": "{winner} की मंज़ूरी दें",
   "{writtenOff} written off": "{writtenOff} बट्टे खाते में",
   "· ignored columns: {columns}": "· अनदेखे किए गए कॉलम: {columns}",
   "· needs a size": "· आकार चाहिए",

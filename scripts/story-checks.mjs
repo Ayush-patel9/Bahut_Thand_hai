@@ -174,6 +174,7 @@ try {
     await fits(page, 'Run card, change waiting, 360px');
     await page.getByTestId('run-main').click();
     await page.locator('[data-testid=run-card][data-state=road]').waitFor();
+    assert.equal(await page.locator('.run-share').count(), 0, 'a split cannot be shared as one destination');
     await visit(page, `${site}/#workspace=${id}&receive=need-asha`);
     await page.getByTestId('receive-count').fill('7');
     await page.getByLabel('What is wrong with the rest?').waitFor();

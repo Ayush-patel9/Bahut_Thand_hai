@@ -1,6 +1,9 @@
 // Bengali translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "{promised} promised. The passbook accounts for {counted} of {logged}.": "{promised}টি দেওয়ার কথা হয়েছে। পাসবইয়ে {logged}টির মধ্যে {counted}টির হিসাব আছে।",
+  "{count} short at {shelter}, last with {name}.": "{shelter} এ {count}টি কম এসেছে। শেষবার {name} এর কাছে ছিল।",
+  "The whole drive adds up. Only your lines are shown.": "পুরো অভিযানের হিসাব মিলেছে। এখানে শুধু আপনার নথি দেখানো হয়েছে।",
   "Local preview. This code only works on this computer.": "স্থানীয় নমুনা। এই কোড শুধু এই কম্পিউটারে কাজ করে।",
   "Keep at the receiving desk. Anyone who scans can edit this drive.": "গ্রহণের ডেস্কে রাখুন। যে কেউ স্ক্যান করে এই অভিযানের তথ্য বদলাতে পারেন।",
   "Scan to try the blanket story": "কম্বলের গল্প দেখতে স্ক্যান করুন",

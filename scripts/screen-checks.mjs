@@ -67,13 +67,22 @@ try {
 
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.addInitScript({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') });
-  const id = await openStory(page, site);
+  const initial = await openStory(page, site);
+  await page.getByTestId('tally').click();
+  await page.getByTestId('stamp').waitFor();
+  await page.getByRole('button', { name:'Share', exact:true }).first().click();
+  await page.getByRole('button', { name:'The 20-blanket story', exact:true }).click();
+  await page.waitForFunction(old => location.hash.includes('workspace=') && !location.hash.includes(old), initial);
+  const id = new URLSearchParams(new URL(page.url()).hash.slice(1)).get('workspace');
+  await page.getByTestId('statement').waitFor();
+  assert.equal(await page.getByTestId('stamp').count(), 0, 'the old drive cannot stamp the new one');
   for (let i = 0; i < 3; i++) await next(page);
   const run = (await readDrive(site, id)).pickups.find(p => p.proposal);
   const card = site + '/#workspace=' + id + '&run=' + run.id;
   await visit(page, card);
   await page.getByTestId('run-second').click();
   await page.getByText(/Bring the other 8 back to Hostel Gate/).waitFor();
+  assert.match(await page.locator('#run-title').innerText(), /Take 12 to Seva/);
   await inspect(page, 'withdrawn');
   await visit(page, site + '/#workspace=' + id + '&receive=need-seva');
   assert.equal(await page.getByTestId('receive-count').inputValue(), '12');
@@ -90,7 +99,9 @@ try {
   await page.evaluate(() => { const now = Date.now; Date.now = () => now() - 3600000; });
   await next(page);
   const winner = (await readDrive(site, second)).pickups.find(p => p.stockId === 'lot-blankets');
-  await visit(page, site + '/#workspace=' + second + '&run=' + winner.id);
+  await page.getByRole('button', { name:'Runs', exact:true }).first().click();
+  await page.locator('.pickup-row').filter({hasText:'Seva Community Home'}).getByRole('button', {name:'Open run'}).click();
+  assert.ok(page.url().endsWith('&run=' + winner.id));
   const count = page.getByTestId('pickup-count');
   assert.equal(await count.inputValue(), '20');
   await count.fill('21');

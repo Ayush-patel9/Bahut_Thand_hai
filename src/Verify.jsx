@@ -6,11 +6,11 @@ export function DriverCode({code}) {
   const [image,setImage]=useState('');
   useEffect(()=>{
     let active=true;
-    import('qrcode').then(({default:qr})=>qr.toDataURL(code,{width:200})).then(url=>{if(active)setImage(url)});
+    import('qrcode').then(({default:qr})=>qr.toDataURL(code,{scale:6})).then(url=>{if(active)setImage(url)});
     return ()=>{active=false};
   },[code]);
   return <details><summary>{t("Show handoff QR")}</summary>
-    {image && <img src={image} width="180" alt={t("Delivery verification QR")}/>}
+    {image && <img src={image} width="174" height="174" alt={t("Delivery verification QR")}/>}
     <code style={{display:'block'}}>{code}</code></details>;
 }
 

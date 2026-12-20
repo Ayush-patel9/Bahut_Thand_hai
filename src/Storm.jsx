@@ -48,7 +48,9 @@ export function Storm() {
       {result && <div role="status" data-testid="storm-result">
         <p><strong>{t('{taps} taps for {logged} blankets, sent at the same moment. {accepted} got one. {refused} were told none were left.', { taps: TAPS, logged: result.logged, accepted: result.accepted, refused: result.refused })}</strong></p>
         {result.unsent > 0 && <p>{t('{count} could not be sent and were not counted as refused.', { count: result.unsent })}</p>}
-        <p>{result.ok ? t('{counted} of {logged} accounted for, each promised to a different volunteer ({promised}). Answered in {ms} ms.', { counted: result.counted, logged: result.logged, promised: result.promised, ms: result.ms })
+        <p>{result.ok && result.promised < result.logged
+          ? t('{promised} promised. The passbook accounts for {counted} of {logged}.', result)
+          : result.ok ? t('{counted} of {logged} accounted for, each promised to a different volunteer ({promised}). Answered in {ms} ms.', { counted: result.counted, logged: result.logged, promised: result.promised, ms: result.ms })
           : t('The passbook and the count disagree. No stamp until it is fixed.')}</p>
         <a className="text-link" href={`/#workspace=${result.id}`}>{t('Open that drive')}</a>
       </div>}

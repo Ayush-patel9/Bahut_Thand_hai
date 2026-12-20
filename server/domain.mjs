@@ -1,4 +1,4 @@
-import { directoryCommand } from './directory.mjs';
+import { directoryCommand, liveLoad } from './directory.mjs';
 import { sampleWorkspace } from './sample.mjs';
 import { openWorkspace, storyWorkspace } from './story.mjs';
 import { ITEMS, SIZES, catalogView, itemsOf, sizedOf, sizesOf } from './catalog.mjs';
@@ -470,7 +470,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         reviseRun(trial,fresh,now,extraIds);
         const again = trial.pickups.filter(row => row.revision?.changeId === command.id)
           .map(row => ({ requestId: row.requestId, stockId: row.stockId, leg: row.revision.leg, quantity: row.quantity }));
-        if (JSON.stringify(again) !== JSON.stringify(legs)) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
+        if (orderedJSON(again) !== orderedJSON(legs)) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
         message = reviseRun(next,fresh,now,extraIds);
       }
       break;
@@ -583,9 +583,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const pickupBy = pickupTime(command.pickupBy, request.neededBy, now, replacing || Boolean(request.neededBy));
       const amount = previous?.quantity ?? quantity(command.quantity);
       const capacity = quantity(command.capacity ?? amount);
-      if (next.access && next.pickups.some(p=>p.owner===command.actor &&
-        (['claimed','in_transit','return_due'].includes(p.status) ||
-        (p.status==='delivered' && p.quantity>(p.received??p.quantity)+(p.returned??0))))) {
+      if (next.access && liveLoad(next, command.actor).length) {
         throw new DomainError('Finish or return your current load before claiming another.',409);
       }
       if (amount > capacity) throw new DomainError('This load exceeds carrying capacity.');
@@ -648,9 +646,15 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const request = findRow(next.requests, pickup.requestId, 'Shelter request');
       if (pickup.proposal) throw new DomainError('Resolve the pending trip change first.',409);
       const used = metrics.requestUsed.get(request.id);
-      if (received > 0 && used - pickup.quantity + received > request.quantity)
+      // Assign the excess in the same order as workspaceView so either door count can arrive first.
+      let excess = Math.max(0, used - request.quantity);
+      for (const other of next.pickups) {
+        if (other === pickup) break;
+        if (other.status === 'in_transit' && other.requestId === request.id) excess = Math.max(0, excess - other.quantity);
+      }
+      if (received > Math.max(0, pickup.quantity - excess))
         throw new DomainError('Request reduced. Resolve the excess before delivery.',409);
-      if (used > request.quantity) pickup.returnExpected = true;
+      if (excess > 0) pickup.returnExpected = true;
       pickup.status = 'delivered';
       pickup.receipt = {id:command.id, condition:choice(command.condition || 'Usable',['Usable','Damaged','Wrong size','Other'],'Condition'), at:now, deadline:request.neededBy ?? null,
         accepted:received, rejected:pickup.quantity-received, verified:command.role === 'shelter'};
@@ -888,10 +892,16 @@ function makeSpace(pickups, count) {
 
 // What a proposed change of plan rests on: the run itself and every shelter's need for the same item, as stored.
 // A short FNV-1a digest keeps the proposal small; the module also runs in the browser, so no node:crypto.
+// DynamoDB maps have no meaningful key order. Lists of stops do.
+function orderedJSON(value) {
+  return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+}
+
 function planBasis(workspace, pickup) {
   const { proposal, ...run } = pickup;
   const item = workspace.requests.find((request) => request.id === pickup.requestId)?.item;
-  const text = JSON.stringify([run, workspace.requests.filter((request) => request.item === item)]);
+  const text = orderedJSON([run, workspace.requests.filter((request) => request.item === item)]);
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return (hash >>> 0).toString(36);

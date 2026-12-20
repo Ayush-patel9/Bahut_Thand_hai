@@ -13,6 +13,8 @@ export function runFamily(workspace, runId) {
 export function runState(workspace, runId) {
   const family = runFamily(workspace, runId);
   const live = family.filter((p) => p.status !== 'released');
+  if (workspace.member?.role === 'volunteer' && live.some(p => p.owner !== workspace.member.actor)) return { kind: 'gone', legs: [] };
+  if (live.length === 1 && live[0].status === 'open') return { kind: 'released', legs: live };
   if (!family.length) return { kind: 'gone', legs: [] };
   if (!live.length) return { kind: 'released', legs: family };
   if (live.length === 1 && live[0].proposal) return { kind: 'change', legs: live };
@@ -109,6 +111,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
     }
     case 'road': {
       const moving = legs.filter((p) => p.status === 'in_transit');
+      const handover = p => p.quantity - (p.surplus ?? 0);
       const stop = moving.find((p) => p.id === handing) ?? null;
       const excess = moving.find(p => p.surplus > 0);
       const guidance = excess && t('Leave up to {keep} at {shelter}. Bring the other {back} back to {point}.', {
@@ -118,15 +121,15 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
       if (stop) {
         const at = shelterOf(workspace, stop.requestId);
         headline = t('Hand over at {shelter}', { shelter: at?.name });
-        lines = [{ n: stop.quantity, title: t('{count} {item}', { count: stop.quantity, item: things }), detail: t('Let the person at the door count them and confirm on their phone.') }];
+        lines = [{ n: handover(stop), title: t('{count} {item}', { count: handover(stop), item: things }), detail: t('Let the person at the door count them and confirm on their phone.') }];
         if (stop.handoff) note = t('Show this code at the door: {code}', { code: stop.handoff.match(/.{1,4}/g).join('-') });
         main = { label: t('They’ve counted'), testid: 'run-main', onClick: async () => { setHanding(null); } };
         second = { label: t('Back to my run'), testid: 'run-second', onClick: () => setHanding(null) };
       } else {
-        headline = moving.length > 1 ? t('Same bag, two stops') : t('Take {count} to {shelter}', { count: moving[0].quantity, shelter: shelterOf(workspace, moving[0].requestId)?.name });
+        headline = moving.length > 1 ? t('Same bag, two stops') : t('Take {count} to {shelter}', { count: handover(moving[0]), shelter: shelterOf(workspace, moving[0].requestId)?.name });
         lines = moving.map((p) => {
           const at = shelterOf(workspace, p.requestId);
-          return { n: p.quantity, title: at?.name, detail: at?.neededBy ? t('{area}, by {time}', { area: at.area, time: time(at.neededBy) }) : at?.area };
+          return { n: handover(p), title: at?.name, detail: at?.neededBy ? t('{area}, by {time}', { area: at.area, time: time(at.neededBy) }) : at?.area };
         });
         main = { label: moving.length > 1 ? t('Hand over at {shelter}', { shelter: shelterOf(workspace, moving[0].requestId)?.name }) : t('Hand over'), testid: 'run-main', onClick: () => setHanding(moving[0].id) };
         second = { label: t('See the passbook'), testid: 'run-second', onClick: () => go('passbook') };
@@ -169,7 +172,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
         <ErrorMessage message={error} />
       </div>
       <div className="run-act">
-        {['claimed', 'late', 'road', 'change'].includes(kind) && <a className="run-share" target="_blank" rel="noopener noreferrer"
+        {['claimed', 'late', 'road', 'change'].includes(kind) && !first.revision && (kind === 'change' || !first.surplus) && <a className="run-share" target="_blank" rel="noopener noreferrer"
           href={`https://wa.me/?text=${encodeURIComponent(t('Your run: {count} {item} from {point} to {shelter}. Open it here: {link}', {
             count: units, item: things, point: pointOf(workspace, first)?.name, shelter: shelter?.name,
             link: `${location.origin}/#workspace=${encodeURIComponent(id)}&run=${encodeURIComponent(runId)}` }))}`}>{t('Send this run on WhatsApp')}</a>}

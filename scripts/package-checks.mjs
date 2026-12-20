@@ -64,6 +64,10 @@ try {
   const { workspace } = JSON.parse((await call(path)).body);
   assert.equal(workspace.version, 2);
   assert.equal(workspace.stock.find((s) => s.id === 's4').available, 10);
+  const { ledger } = JSON.parse((await call(path + '/ledger')).body);
+  assert.equal(ledger.tally.ok, true);
+  assert.equal(ledger.through, 2);
+  assert.equal(ledger.lines.length, 2);
   console.log('SAM artifact handler passed static, binary, API Gateway events, ExtendDB race and readback.');
 } finally {
   await database.stop();

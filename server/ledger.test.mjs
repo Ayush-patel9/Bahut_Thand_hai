@@ -300,6 +300,10 @@ test("the driver's yes stands after an unrelated change, and is refused after a 
   {
     const { drive, claim, proposal, blankets, jackets, ashaJackets, pickupBy } = proposed();
     drive.apply({ id: randomUUID(), type: 'claim', stockId: jackets.id, requestId: ashaJackets.id, quantity: 6, volunteer: 'Ravi', pickupBy }, now);
+    // A DynamoDB round trip may return every field in a different order.
+    drive.state = JSON.parse(JSON.stringify(drive.state), (_, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).reverse()) : value);
     yes(drive, claim, proposal);
     const legs = drive.state.pickups.filter((p) => p.revision?.rootId === claim.id && p.id !== claim.id);
     assert.deepEqual(legs.map((p) => `${p.revision.leg} ${p.quantity}`).sort(), ['keep 12', 'send 8']);
@@ -383,4 +387,55 @@ test('movements pair every giver with a taker', () => {
   after.stock[0].quantity = 17;
   assert.deepEqual(movements(before, after), [{ stockId: before.stock[0].id, from: 'shelf', to: OUTSIDE, units: 3 }]);
   assert.deepEqual(movements(before, before), []);
+});
+
+test('a transfer for a lot missing from the drive invalidates the tally', () => {
+  const now = new Date().toISOString();
+  const drive = book(storyWorkspace(now), now);
+  drive.lines[0].moves.push({ stockId: 'ghost', from: OUTSIDE, to: 'shelf', units: 1 });
+  assert.equal(tally(drive.state, drive.lines).ok, false);
+});
+
+test('two due reservations are released in one saved version', () => {
+  const now = new Date().toISOString();
+  const drive = book(storyWorkspace(now), now);
+  drive.state.pickups = ['one','two'].map(id => ({ id, stockId:'lot-blankets', requestId:'need-seva', status:'claimed', quantity:10, expiresAt:now }));
+  const next = expired(drive.state, now);
+  assert.equal(next.version, drive.state.version + 1);
+  assert.equal(next.pickups.filter(p => p.status === 'released').length, 2);
+});
+
+test('after a need drops the two drivers can hand over their displayed shares in either order', () => {
+  const now = new Date().toISOString();
+  for (const order of [[0,1],[1,0]]) {
+    const drive = book(storyWorkspace(now), now);
+    for (const volunteer of ['Priya','Ravi']) {
+      const id = randomUUID();
+      drive.apply({ id, type:'claim', stockId:'lot-blankets', requestId:'need-seva', volunteer, quantity:10,
+        pickupBy:new Date(Date.now()+1800000).toISOString() }, now);
+      drive.apply({ id:randomUUID(), type:'collect', targetId:id }, now);
+    }
+    drive.apply({ id:randomUUID(), type:'edit-request', targetId:'need-seva', priority:'High', quantity:12, planVersion:drive.state.version }, now);
+    const loads = workspaceView(drive.state, 'test', now).pickups;
+    assert.deepEqual(loads.map(p => p.quantity - p.surplus), [2,10]);
+    assert.throws(() => drive.apply({ id:randomUUID(), type:'deliver', targetId:loads[0].id, received:3 }, now), /Request reduced/);
+    for (const i of order) drive.apply({ id:randomUUID(), type:'deliver', targetId:loads[i].id, received:loads[i].quantity - loads[i].surplus }, now);
+    assert.equal(tally(drive.state, drive.lines).ok, true);
+    assert.equal(holders(drive.state,'lot-blankets')['shelter:need-seva'],12);
+  }
+});
+
+test('manual partial claims and unexpected shortages never trigger the scripted write-off', async () => {
+  const { followsStory } = await import('../src/story.mjs');
+  const drive = storyWorkspace(new Date().toISOString());
+  const base = { stockId:'lot-blankets', requestId:'need-seva', volunteer:'Priya', quantity:1, status:'claimed' };
+  drive.pickups = [base];
+  assert.equal(followsStory(drive), false);
+  const split = { ...base, status:'delivered', revision:{changeId:'split'} };
+  drive.pickups = [{ ...split, received:12, quantity:12 }, { ...split, requestId:'need-asha', quantity:8, received:5 }];
+  assert.equal(followsStory(drive), false);
+  Object.assign(drive.pickups[1], { received:7, receiptCondition:'Damaged' });
+  assert.equal(followsStory(drive), true);
+  drive.incidents = [{ stockId:'lot-blankets', kind:'lost', status:'reported' }];
+  assert.equal(followsStory(drive), false);
 });

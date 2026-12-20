@@ -164,7 +164,7 @@ export function HandoffDialog({ privateDrive,modal, onClose, submit, busy, error
   const { pickup, match } = modal;
   const isReturn = modal.kind === 'return';
   const returned = pickup.returned ?? 0;
-  const maximum = isReturn ? returned + pickup.unaccounted - (pickup.disputed ?? 0) : pickup.quantity;
+  const maximum = isReturn ? returned + pickup.unaccounted - (pickup.disputed ?? 0) : pickup.quantity - (pickup.surplus ?? 0);
   return (
     <Dialog title={isReturn ? t('Record returned items') : t('Record delivery')} onClose={onClose} busy={busy}>
       <MatchSummary match={match} />
@@ -175,9 +175,10 @@ export function HandoffDialog({ privateDrive,modal, onClose, submit, busy, error
         submit({ ...command, targetId: pickup.id },
           isReturn ? msg('Returned items are available again.') : msg('Delivery recorded. The plan is up to date.'));
       }}>
+        {!isReturn && pickup.surplus > 0 && <p>{t('Confirm up to {count}. The driver takes the rest back.', { count: maximum })}</p>}
         <label>{isReturn ? t('Total returned to this collection point') : t('How many items did the shelter receive?')}
           <input name="amount" type="number" inputMode="numeric" required autoFocus
-            min={isReturn ? returned + 1 : 0} max={maximum} aria-describedby="handoff-hint" />
+            min={isReturn ? returned + 1 : 0} max={maximum} defaultValue={!isReturn && pickup.surplus ? maximum : undefined} aria-describedby="handoff-hint" />
         </label>
          {privateDrive && !isReturn && <ScanCode/>}
          {!isReturn && <label>{t("Inspection result")}<Select name="condition">{['Usable','Damaged','Wrong size','Other'].map(c=><option key={c} value={c}>{t(c)}</option>)}</Select></label>}
