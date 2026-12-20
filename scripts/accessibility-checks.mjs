@@ -1,5 +1,5 @@
 // Accessibility checks on an isolated demo drive: axe-core on every page and the main dialogs in all three
-// languages at 360 and 1280 px, keyboard-only use of a dialog and of the map data, live announcements, and a
+// languages at 1280, 820, 390 and 360 px, keyboard-only use of a dialog and of the map data, live announcements, and a
 // scan for interface text that was left in English after switching language.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -133,7 +133,8 @@ try {
         await page.goto(origin + '/' + drive.hash);
         await page.locator('main h1, main h2').first().waitFor();
         const nav = page.getByRole('navigation', { name: t('Main navigation') });
-        const openNav = async () => { if (width < 900 && !(await page.locator('aside.sidebar-open').count())) await page.getByRole('button', { name: t('Open navigation'), exact: true }).click(); };
+        // The sidebar collapses behind a menu button at 680 px and below (styles.css).
+        const openNav = async () => { if (width <= 680 && !(await page.locator('aside.sidebar-open').count())) await page.getByRole('button', { name: t('Open navigation'), exact: true }).click(); };
         let visited = 0;
         for (const title of PAGES) {
           await openNav();

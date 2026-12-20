@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-20T07:48:44.573Z",
+  "code": "61f1f58",
+  "storage": "ExtendDB · AWS OSS",
+  "target": "Local SAM artifact with ExtendDB",
+  "winner": "Priya",
+  "other": "Ravi",
+  "blankets": 20,
+  "jackets": 6,
+  "taps": "25 taps for 20 blankets, sent at the same moment. 20 got one. 5 were told none were left.20 of 20 accounted for, each promised to a different volunteer (20).",
+  "passbook": {
+    "version": 11,
+    "kind": "resolve-incident",
+    "stockId": "lot-blankets",
+    "to": "lost",
+    "units": 1
+  },
+  "through": 11,
+  "tally": true,
+  "holders": {
+    "shelter:need-seva": 12,
+    "shelter:need-asha": 7,
+    "lost": 1
+  },
+  "build": "$ sam validate --lint\ntemplate.yaml is a valid SAM Template\n\n$ sam build\nBuild Succeeded\n\n$ node scripts/package-checks.mjs\nSAM artifact handler passed static, binary, API Gateway events, ExtendDB race and readback.",
+  "tools": {
+    "node": "v24.4.1",
+    "sam": "SAM CLI, version 1.174.0"
+  }
+}
