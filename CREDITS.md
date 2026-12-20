@@ -43,7 +43,8 @@ WarmRoute is released under the [MIT licence](LICENSE). It is built on the work 
 
 ## AI tools
 
-- OpenAI Codex assisted with research, implementation, tests and verification.
+- OpenAI Codex, Claude Code and Codex Astra assisted with research, implementation, testing and release preparation.
+- The film uses locally synthesized narration from [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) with [kokoro-js](https://www.npmjs.com/package/kokoro-js), Apache-2.0, and FFmpeg for encoding. The title cards and diagrams were drawn for the film.
 - An earlier version of the dashboard used artwork generated with OpenAI's ImageGen tool. That artwork has been removed from the app.
 
 ## People and places in the demo

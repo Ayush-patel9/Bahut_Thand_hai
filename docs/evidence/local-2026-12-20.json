@@ -1,8 +1,8 @@
 {
-  "date": "2026-12-20T04:17:20.536Z",
+  "date": "2026-12-20T07:22:18.141Z",
   "target": "local (built app, ExtendDB in memory, DemoOnly=true)",
   "region": "local",
-  "code": "cc7ff81",
+  "code": "d921985",
   "checks": {
     "storage": "ExtendDB · AWS OSS",
     "drives": {
@@ -20,7 +20,7 @@
       "accepted": 20,
       "refused": 5,
       "unsent": 0,
-      "allAnsweredMs": 124,
+      "allAnsweredMs": 325,
       "tallyOk": true,
       "counted": 20
     },
@@ -38,16 +38,28 @@
     },
     "firstScreen": {
       "en": {
-        "bytes": 238936
+        "bytes": 241940
       },
       "hi": {
-        "bytes": 496602
+        "bytes": 499606
       },
       "bn": {
-        "bytes": 394626
+        "bytes": 397630
       }
     },
     "story": {
+      "receipts": [
+        [
+          "need-asha",
+          7,
+          1
+        ],
+        [
+          "need-seva",
+          12,
+          0
+        ]
+      ],
       "finished": true,
       "tallyOk": true,
       "lines": 11,

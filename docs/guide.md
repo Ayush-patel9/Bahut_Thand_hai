@@ -46,7 +46,7 @@ The development command starts local ExtendDB with persistent data in `.warmrout
 
 - Travel is a synthetic estimate of 15 minutes within an area and 35 across areas. The first retained stop of a reroute is estimated at 15 minutes. Verify real opening hours, capacity and journey safety with the destination. This is a greedy planner.
 - After 24 hours requests need reconfirmation by editing and saving. The deadline KPI uses the current request totals and the deadline recorded at each receipt. Stale and undated lines are excluded. The metric does not measure people served.
-- Expiration uses the server clock on reads and writes, including the visible tab’s 15-second poll. Locally there is no background timer. The AWS template enables a one-minute EventBridge sweep only when private drives are enabled. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
+- Expiration uses the server clock on reads and writes, and when visible tabs poll. The local server also runs a background sweep by default. The AWS template enables a one-minute EventBridge sweep only when private drives are enabled. A physical collection without online confirmation requires manual reconciliation. Collected units never expire. Do not collect offline.
 - The whole drive uses a single versioned item. Up to 60 entries per register, 180 retained pickup legs and a 350,000-byte JSON guard apply. IDs and events are retained within that bound. Retries return current state. Export regularly. Private invitations grant access to the bearer until passkey enrollment. There is no self-service account recovery. Older drives created without role links remain shared. Create a new private drive for the protected workflow.
 
 ## Replay the disruption
@@ -98,7 +98,13 @@ sam build
 node scripts/package-checks.mjs
 ```
 
-Earlier, before the passbook table was added, SAM CLI 1.175.0 validated and built the template; the current template passes cfn-lint for ap-south-1. The packaged Lambda handler processed API Gateway-shaped events, served assets and persisted one competing claim against ExtendDB locally. The Docker-based SAM invocation remains unverified. The Mumbai judging stack is prepared with demo-only workspace creation, seven-day log retention and a scoped Lambda execution role. The profile scan found no AWS credentials. The [AWS deployment review](release/aws.md) documents the sign-in, estimated costs, approval and verification steps.
+SAM CLI validated and built the current template. The packaged Lambda handler served assets, resolved competing claims and queried the ledger against local ExtendDB. See the [AWS runbook](release/aws.md) for the preview, deployment and verification steps. Cloud deployment requires working AWS credentials.
+
+## Pickup counts and posters
+
+On **Runs**, open the claimed run. Check the quantity at the collection point before confirming. Enter zero if the shelf is empty. A short count reopens the need while keeping those units off the shelf. If you find them later, choose **Stock → Edit**, record the recovered count, confirm inspection and save. Change the logged total separately.
+
+On a shared drive, choose **More… → Print a poster**. Select a point for a fresh story link or a shelter and item for its receiving card. Keep receiving posters with trusted staff because their QR codes grant edit access. Local preview codes work on the same computer only. Private invitations are never printed.
 
 ## Problem selected
 

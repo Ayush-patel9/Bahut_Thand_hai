@@ -159,7 +159,7 @@ try {
   report.checks.story = { receipts, finished: true, tallyOk: book.tally.ok, lines: book.lines.length, reloadKeptVersion: true };
   report.checks.throttled = throttled;
   await mkdir('docs/evidence', { recursive: true });
-  assert.doesNotMatch(JSON.stringify(report), /arn:aws:|\d{12}|#workspace=|\/workspaces\//);
+  assert.doesNotMatch(JSON.stringify(report), /arn:[a-z-]+:|\d{12}|#workspace=|\/workspaces\//);
   await writeFile(out, JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report.checks, null, 2));
   console.log(`PASS live checks; wrote ${out}`);

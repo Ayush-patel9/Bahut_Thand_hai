@@ -1,11 +1,13 @@
-# WarmRoute: write-up
+# WarmRoute
 
-**The problem.** Student groups across India collect blankets and take them to night shelters. The plan lives in a group chat, so two people set off for the same bag, and when a shelter's needs change nobody knows what is already on the road.
+A student group collects blankets for a December shelter run. Two volunteers answer the same group chat. One leaves with the bag. Then the shelter calls to say it needs fewer blankets. Who has the rest?
 
-**What we built.** WarmRoute is a passbook for donated blankets. It always knows who is holding each one. Two people cannot be promised the same blanket, but that is the easy half. When a shelter calls to say it needs fewer, a load that is already moving can be split: the app lists who else is short and splits the load to the shelter you pick, reads the change aloud to the rider (in Hindi when the phone has a Hindi voice), and waits for a yes. Each shelter counts what arrives. Anything torn, returned or not found stays on the books until it is explained.
+WarmRoute keeps a passbook for the drive. A volunteer can claim only available stock and count it before leaving. If the shelf is short, the missing items stay against the collection point. On the road, a coordinator can propose another stop. In the guided story, the original load stays with the driver until they agree.
 
-**Where AWS fits.** API Gateway and Lambda are set up to serve the app and the rules. On DynamoDB, every change is one transaction that saves the new state and a passbook line together or not at all. Adding the passbook up from its first line must give the same count. The whole stack is one SAM template. Against a local DynamoDB-compatible database on 20 December 2026, 25 simultaneous claims for 20 blankets gave 20 accepted and 5 refused, with 20 of 20 accounted for. {{If deployed: replace the previous sentence with "On the live stack in {{region}} on {{date}}, 25 simultaneous claims for 20 blankets gave {{accepted}} accepted and {{refused}} refused, with {{tally}} of 20 accounted for." from docs/evidence/live-<date>.json.}}
+Seva takes 12 blankets. Asha confirms 7 and flags a torn one. The coordinator records the write-off. WarmRoute replays the passbook before stamping the count हिसाब बराबर. All 20 are accounted for. The people and shelters are fictional.
 
-**In use.** {{one or two true sentences about Sunday's run, or delete this paragraph}}
+We used AWS SAM to build the Lambda handler and tested it locally with ExtendDB. Our template connects API Gateway to Lambda and two DynamoDB tables. A conditional transaction writes the drive and its passbook line together. If another claim wins first, WarmRoute rechecks the plan.
 
-**Built with help from** OpenAI Codex. Libraries, fonts and research are credited in CREDITS.md.
+In our [local test](evidence/local-2026-12-20.json), one browser simulated 25 simultaneous claims for 20 blankets. The server accepted 20 and refused 5. [The recorded run](evidence/recording.json) used the SAM build. We have no verified AWS cloud deployment.
+
+OpenAI Codex, Claude Code and Codex Astra assisted with development, tests and release preparation. [Credits](../CREDITS.md) list the libraries, assets and narration tool.

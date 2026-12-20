@@ -6,14 +6,20 @@ These notes record how WarmRoute works and why: the data contract, the write rul
 
 | Field | Value |
 | --- | --- |
-| Branch | `release/winter`. Merging into `main` is left to the team lead. |
+| Branch | `release/winter`. The release gate precedes the merge to `main`. |
 | Opening drive | `/?new=story` opens the 20-blanket story. Two volunteers race for one load, Seva's need drops from 20 to 12, the driver accepts the change on the phone, and the passbook tally reads 20 of 20 after every step. `/?new=demo` opens the bigger sample drive with the 24 sweaters described below. |
 | Passbook | Every accepted change writes the drive and one ledger line in the same transaction ([server/ledger.mjs](../server/ledger.mjs)). `GET /api/workspaces/<id>/ledger` returns the lines and the tally. |
 | Write rule | A lost conditional write is read again and retried up to 14 times with random exponential backoff. After that the API answers 409 with `retry: true`, and the browser may send the same action ID again. |
 | Following changes | The browser sends `?known=<version>` every 2 seconds while the drive changed in the last 10 minutes and every 15 seconds otherwise, and stops while the tab is hidden. The server answers `{"unchanged": true}` when nothing moved. |
-| Deployment | Not deployed. The template passes `cfn-lint`. See [Deployment](#deployment). |
-| Tests | `npm test` 145 of 145 pass. `WARMROUTE_STORAGE=file npm test` 144 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. `npm run stress:ci` 304 checks pass. |
+| Deployment | Verified locally with SAM CLI and ExtendDB. No cloud deployment or budget created during this run. See [Deployment](#deployment). |
+| Tests | `npm test` 156 of 156 pass. `WARMROUTE_STORAGE=file npm test` 155 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. `npm run stress:ci` 304 checks pass. |
 | Driver's yes | A proposed change of plan records what it rests on: the run and every shelter's need for the same item. The driver's yes still applies after unrelated changes (another item claimed, an expiry) if those are unchanged and the change gives exactly the legs the driver was shown. Otherwise it is refused with 409 and the coordinator proposes again. |
+
+### Release safeguards
+
+A driver can enter a whole count up to the reserved quantity. The difference moves from held to `notfound`, stays unavailable on the lot and reopens the corresponding shelter need. Counting zero releases the run. A later `edit-stock` with `found` restores physical stock without changing the original total. Multiple expiries are committed in a single version. A passkey save retries unrelated changes only while the verified membership is unchanged. Restricted passbook views hide shelf balances because those views omit other users’ movements.
+
+See [the verification log](evidence/verification.txt) and [recording evidence](evidence/recording.json). New browser checks cover all three languages, including tablet and phone layouts, the count, a withdrawn change, and printed QR codes.
 
 ## Branch integration
 
@@ -39,9 +45,9 @@ The baseline has a working React frontend, HTTP API, local persistence, automate
 
 ## Problem and design context
 
-The README connects the idea to Goonj's collection-point and partner-reported-needs handoff. WarmRoute models the handoff with batches of stock, shelter requests, and pickup reservations. Demo sites, volunteers, and quantities are fictional. The README compares Blanket Run with the other five Winter Hacks ideas. Blanket Run was selected as a workflow that can run end to end on seeded or coordinator-entered data, with overlapping reservations as a concrete engineering challenge. The other ideas introduce dependencies such as private invitations, seating constraints, train data, air quality station coverage, or mixed-language transcription. [Winter Hacks brief](https://www.wemakedevs.org/aws/winter#ideas), [Goonj winter campaign FAQ linked by the README](https://goonj.org/wp-content/uploads/2023/11/ODZ-FAQ-2023-1.pdf)
+The original handoff connected the idea to Goonj's collection-point and partner-reported-needs handoff. WarmRoute models the handoff with batches of stock, shelter requests, and pickup reservations. Demo sites, volunteers, and quantities are fictional. The original handoff compared Blanket Run with the other five Winter Hacks ideas. Blanket Run was selected as a workflow that can run end to end on seeded or coordinator-entered data, with overlapping reservations as a concrete engineering challenge. The other ideas introduce dependencies such as private invitations, seating constraints, train data, air quality station coverage, or mixed-language transcription. [Winter Hacks brief](https://www.wemakedevs.org/aws/winter#ideas), [Goonj winter campaign FAQ](https://goonj.org/wp-content/uploads/2023/11/ODZ-FAQ-2023-1.pdf)
 
-The project combines priority, delivery deadlines, and proportional coverage when supplies are scarce. It also treats an uncollected pickup and a short delivery as two different inventory situations. Before collection, a missed pickup's reservation can be handed to another volunteer or freed at the source. After collection, undelivered items stay unavailable until their physical return is recorded. The README cites work on humanitarian delivery priorities, equitable donation allocation, and volunteer backup planning as design context. [Aid delivery priorities](https://doi.org/10.1111/poms.12110), [Equitable donation allocation](https://doi.org/10.1016/j.ejor.2018.02.017), [Volunteer dispatch and backup planning](https://doi.org/10.1609/AAAI.V34I08.7051)
+The project combines priority, delivery deadlines, and proportional coverage when supplies are scarce. It also treats an uncollected pickup and a short delivery as two different inventory situations. Before collection, a missed pickup's reservation can be handed to another volunteer or freed at the source. After collection, undelivered items stay unavailable until their physical return is recorded. The original handoff cited work on humanitarian delivery priorities, equitable donation allocation, and volunteer backup planning as design context. [Aid delivery priorities](https://doi.org/10.1111/poms.12110), [Equitable donation allocation](https://doi.org/10.1016/j.ejor.2018.02.017), [Volunteer dispatch and backup planning](https://doi.org/10.1609/AAAI.V34I08.7051)
 
 ## How to run and use it
 
@@ -324,23 +330,9 @@ flowchart LR
 
 ## Deployment
 
-Status on 20 December 2026: not deployed. This machine has no AWS CLI, SAM CLI or credentials, and no deployment was approved. The team lead runs these commands in order from a clean checkout:
+SAM validation, the Mumbai build and a local test of the packaged Lambda handler passed. STS had no configured credentials. Cloud deployment, the budget email and live checks remain unverified. The [release runbook](release/aws.md) contains the commands and required change-set review for `warmroute-winter` in `ap-south-1`.
 
-```sh
-export AWS_PROFILE=warmroute AWS_REGION=ap-south-1
-aws sts get-caller-identity --query Account --output text   # confirm the account first
-npm ci && npm run package:aws
-sam validate --lint --region ap-south-1
-sam build
-node scripts/package-checks.mjs
-sam deploy --stack-name warmroute-winter --region ap-south-1 --profile warmroute \
-  --capabilities CAPABILITY_IAM --resolve-s3 \
-  --no-confirm-changeset --no-fail-on-empty-changeset \
-  --parameter-overrides DemoOnly=true
-node scripts/live-checks.mjs --url <AppUrl> --region ap-south-1
-```
-
-The last command checks health, the 25 taps, read and claim times, compression, first-screen size and the story in a browser against the live URL. It writes `docs/evidence/live-<date>.json`. `node scripts/live-checks.mjs --local` runs the same checks against a local server.
+Run `node scripts/live-checks.mjs --local` for [local evidence](evidence/local-2026-12-20.json). The live option requires the storage name, the package revision at health and in the footer, the exact result of the 25 claims, the two receipts, and a matching passbook. Its dated output must be reviewed before publication.
 
 [template.yaml](../template.yaml) provisions:
 
@@ -350,9 +342,7 @@ The last command checks health, the 25 taps, read and claim times, compression, 
 - One Node.js 22 Lambda on arm64 with 1024 MB and a 15-second timeout. It serves the UI and the API on one HTTP API URL. The stage allows 50 requests a second with bursts of 100.
 - A role with GetItem and PutItem on the workspace table (plus Scan and DeleteItem only when private drives are enabled), PutItem and Query on the ledger table, and a stack-owned log group kept for seven days.
 
-`DemoOnly=true`, the default, lets the public URL create only expiring demo drives. The [AWS review](release/aws.md) lists each resource and the cost estimate. Open the stack output `AppUrl` and check that the sidebar names **Amazon DynamoDB** as storage. To read the change set before it runs, leave out `--no-confirm-changeset`.
-
-Inspect the change set before execution. Avoid destructive replacements. After authorization verify a private synthetic demo, race, revision and reload from a second browser at AppUrl. Confirm persistence using sanitized logs or an approved table read. Keep edit links and account details private. Cloud resources may incur charges. On a failed rollout inspect stack events and rollback status, retain the table, and review outstanding resources with the owner. Redeploy the last approved compatible build after reviewing its change set. Do not delete a live table.
+`DemoOnly=true`, the default, lets the public URL create only expiring demo drives. The [AWS review](release/aws.md) covers cost exposure and both retained tables.
 
 A successful DynamoDB write to a demo item sets its TTL timestamp to 14 days from that write. Read requests and action no-ops leave the expiration unchanged. Expired items are hidden by the adapter, and the conditional write prevents a stale request from reviving an expired item. Blank items have no TTL field. The table setting is in SAM, while the local table initialization script only creates the key schema and billing settings.
 
@@ -430,8 +420,8 @@ Run on macOS with Node 24 and installed Chrome, from the repository root with no
 
 | Check | Observed result |
 | --- | --- |
-| `npm test` | 145 of 145 pass, against in-memory ExtendDB. |
-| `WARMROUTE_STORAGE=file npm test` | 144 pass and 1 skips: the DynamoDB expiry test needs DynamoDB. |
+| `npm test` | 156 of 156 pass, against in-memory ExtendDB. |
+| `WARMROUTE_STORAGE=file npm test` | 155 pass and 1 skips: the DynamoDB expiry test needs DynamoDB. |
 | `npm run test:browser` | 41 checks pass, with no axe violations, in English, Hindi and Bengali ([log](evidence/test-browser-2026-12-20.txt)). |
 | `npm run stress:ci` | 304 checks pass across the file store and ExtendDB. |
 | `npm run check:story` | 8 checks pass ([log](evidence/check-story-2026-12-20.txt)). Each row's drawn blankets match its number after every step. A second browser saw each change about 2 seconds after the press. The 25 taps gave 20 yes and 5 no. No sideways scroll at 360, 390, 820, 1024 and 1280 px. |
@@ -611,4 +601,4 @@ This section records the design for handoff task 7.
 | Accessibility | Skip link, visible focus, native modal dialogs that return focus to the opener, live regions for toasts, errors, counts and the language change, labelled icon buttons, a labelled map region whose text alternative is the focusable shortage list, written summaries and table views for every chart (the chart surface itself is not focusable), and `axe-core` checks in CI-style browser scripts. |
 | Layout | The header wraps at 420 px and below; long buttons wrap; no page scrolls horizontally at 360 px in any language (`scripts/accessibility-checks.mjs`). |
 
-Verification: `node --test` (includes `server/i18n.test.mjs`), `scripts/language-checks.mjs` (claim and delivery in all three languages, reload persistence, browser-language default) and `scripts/accessibility-checks.mjs` (axe-core on every page and dialog in three languages at two widths, stale-English scan, keyboard-only dialog and map use). Limits: machine checks do not replace a screen-reader pass; translations have not had a professional review; the Leaflet map canvas is a picture, so its data is exposed through the list beside it.
+Verification: `node --test` (includes `server/i18n.test.mjs`), `scripts/language-checks.mjs` (claim and delivery in all three languages, reload persistence, browser-language default) and `scripts/accessibility-checks.mjs` (axe-core on every page and dialog in three languages at four widths, stale-English scan, keyboard-only dialog and map use). Limits: machine checks do not replace a screen-reader pass; translations have not had a professional review; the Leaflet map canvas is a picture, so its data is exposed through the list beside it.
