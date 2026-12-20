@@ -1,8 +1,8 @@
 {
-  "date": "2026-12-19T23:21:22.600Z",
+  "date": "2026-12-20T04:17:20.536Z",
   "target": "local (built app, ExtendDB in memory, DemoOnly=true)",
   "region": "local",
-  "code": "b5eea94",
+  "code": "cc7ff81",
   "checks": {
     "storage": "ExtendDB · AWS OSS",
     "drives": {
@@ -38,13 +38,13 @@
     },
     "firstScreen": {
       "en": {
-        "bytes": 236709
+        "bytes": 238936
       },
       "hi": {
-        "bytes": 494375
+        "bytes": 496602
       },
       "bn": {
-        "bytes": 392399
+        "bytes": 394626
       }
     },
     "story": {

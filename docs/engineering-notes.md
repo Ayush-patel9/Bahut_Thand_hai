@@ -12,7 +12,8 @@ These notes record how WarmRoute works and why: the data contract, the write rul
 | Write rule | A lost conditional write is read again and retried up to 14 times with random exponential backoff. After that the API answers 409 with `retry: true`, and the browser may send the same action ID again. |
 | Following changes | The browser sends `?known=<version>` every 2 seconds while the drive changed in the last 10 minutes and every 15 seconds otherwise, and stops while the tab is hidden. The server answers `{"unchanged": true}` when nothing moved. |
 | Deployment | Not deployed. The template passes `cfn-lint`. See [Deployment](#deployment). |
-| Tests | `npm test` 144 of 144 pass. `WARMROUTE_STORAGE=file npm test` 143 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. |
+| Tests | `npm test` 145 of 145 pass. `WARMROUTE_STORAGE=file npm test` 144 pass and 1 skips (the DynamoDB expiry test). `npm run test:browser` 41 checks pass. `npm run check:story` 8 checks pass. `npm run stress:ci` 304 checks pass. |
+| Driver's yes | A proposed change of plan records what it rests on: the run and every shelter's need for the same item. The driver's yes still applies after unrelated changes (another item claimed, an expiry) if those are unchanged and the change gives exactly the legs the driver was shown. Otherwise it is refused with 409 and the coordinator proposes again. |
 
 ## Branch integration
 
@@ -344,7 +345,8 @@ The last command checks health, the 25 taps, read and claim times, compression, 
 [template.yaml](../template.yaml) provisions:
 
 - `WorkspaceTable`: pay-per-request DynamoDB with string key `id`, encryption and TTL on `expiresAt`. It is kept if the stack is deleted or the table replaced (`Retain`).
-- `LedgerTable`: the passbook, keyed by `drive` and `version`, pay-per-request, encrypted, TTL on `expiresAt`, `Retain`.
+- `LedgerTable`: the passbook, keyed by `drive` and `version`, pay-per-request, encrypted, TTL on `expiresAt` (demo lines only, 90 days), `Retain`.
+- Point-in-time recovery on both tables.
 - One Node.js 22 Lambda on arm64 with 1024 MB and a 15-second timeout. It serves the UI and the API on one HTTP API URL. The stage allows 50 requests a second with bursts of 100.
 - A role with GetItem and PutItem on the workspace table (plus Scan and DeleteItem only when private drives are enabled), PutItem and Query on the ledger table, and a stack-owned log group kept for seven days.
 
@@ -428,10 +430,11 @@ Run on macOS with Node 24 and installed Chrome, from the repository root with no
 
 | Check | Observed result |
 | --- | --- |
-| `npm test` | 144 of 144 pass, against in-memory ExtendDB. |
-| `WARMROUTE_STORAGE=file npm test` | 143 pass and 1 skips: the DynamoDB expiry test needs DynamoDB. |
-| `npm run test:browser` | 41 checks pass, with no axe violations, in English, Hindi and Bengali. |
-| `npm run check:story` | 8 checks pass. A second browser saw each change within 1.65 to 2.02 seconds. The 25 taps gave 20 yes and 5 no. |
+| `npm test` | 145 of 145 pass, against in-memory ExtendDB. |
+| `WARMROUTE_STORAGE=file npm test` | 144 pass and 1 skips: the DynamoDB expiry test needs DynamoDB. |
+| `npm run test:browser` | 41 checks pass, with no axe violations, in English, Hindi and Bengali ([log](evidence/test-browser-2026-12-20.txt)). |
+| `npm run stress:ci` | 304 checks pass across the file store and ExtendDB. |
+| `npm run check:story` | 8 checks pass ([log](evidence/check-story-2026-12-20.txt)). Each row's drawn blankets match its number after every step. A second browser saw each change about 2 seconds after the press. The 25 taps gave 20 yes and 5 no. No sideways scroll at 360, 390, 820, 1024 and 1280 px. |
 | `node scripts/live-checks.mjs --local` | Pass: 20 yes, 5 no, 0 unsent; Brotli on text files; immutable cache on assets. The result is in [evidence/](evidence/). |
 | `node scripts/package-checks.mjs` on the packaged Lambda | Pass, including Brotli, `Vary` and an uncompressed answer when the browser accepts none. |
 | `cfn-lint --regions ap-south-1 template.yaml` | No findings. |

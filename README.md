@@ -72,7 +72,7 @@ npm run test:browser              # the rest of the app in Chrome
 - Every person, shelter and quantity in the demo is invented. Every number on screen comes from the running app: the race is real, so either volunteer may win.
 - Measured on 20 December 2026, on a laptop: the 25 taps, timings and first-screen weight in [`docs/evidence/local-2026-12-20.json`](docs/evidence/local-2026-12-20.json), and the story checks in [`docs/evidence/check-story-2026-12-20.txt`](docs/evidence/check-story-2026-12-20.txt). {{Add the live-site evidence file if the stack is deployed.}}
 - {{One or two true sentences about the real run, or delete this line.}}
-- Not built or not tested: one change per load; no offline claims; a phone must keep the page open to hear a change; counting at pickup; printed posters; an independent auditor function; tested with small drives only. The Hindi spoken text still needs a Hindi speaker's approval.
+- Not built or not tested: one change per load; no offline claims; a phone must keep the page open to hear a change; counting at pickup; printed posters; an independent auditor function; tested with small drives and up to 25 simultaneous claims only; hundreds at once on one drive would mostly be told to try again. The Hindi spoken text still needs a Hindi speaker's approval.
 
 ## Questions you may have
 

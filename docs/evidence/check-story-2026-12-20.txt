@@ -1,10 +1,10 @@
-# npm run check:story on 27c242d plus uncommitted docs, 2026-12-20 05:13 IST, local built app on a file store, Chrome
+# npm run check:story on cc7ff81, 2026-12-20 09:49 IST, local built app on a file store, Chrome
 PASS story at 1280px: 6 presses, 20 of 20 after every step, stamp, passbook, run card
 PASS story at 390px: 6 presses, 20 of 20 after every step, stamp, passbook, run card
-PASS run card (change, road) and receive card: axe and 360 px; 200 % zoom
-  second browser saw step 5 after 1711 ms
-  second browser saw step 6 after 2014 ms
-  second browser saw step 7 after 2014 ms
+PASS run card (change, road) and receive card: axe and 360 px; 200 % zoom; places at 820 and 1024 px
+  second browser saw step 5 after 2017 ms
+  second browser saw step 6 after 2003 ms
+  second browser saw step 7 after 2003 ms
 PASS reload in step 3 continues without doubling the change; a second browser follows within 3 s
 PASS keyboard only, focus visible, reduced motion
 PASS 25 taps for 20 blankets: 20 yes, 5 no, 20 of 20 in the passbook
