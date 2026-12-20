@@ -1,6 +1,15 @@
 // Bengali translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "Local preview. This code only works on this computer.": "স্থানীয় নমুনা। এই কোড শুধু এই কম্পিউটারে কাজ করে।",
+  "Keep at the receiving desk. Anyone who scans can edit this drive.": "গ্রহণের ডেস্কে রাখুন। যে কেউ স্ক্যান করে এই অভিযানের তথ্য বদলাতে পারেন।",
+  "Scan to try the blanket story": "কম্বলের গল্প দেখতে স্ক্যান করুন",
+  "Scan when supplies arrive": "জিনিস পৌঁছালে স্ক্যান করুন",
+  "Scan this QR code": "এই কিউআর কোড স্ক্যান করুন",
+  "Print": "ছাপুন",
+  "Could not create the QR code. Try again.": "কিউআর কোড তৈরি করা যায়নি। আবার চেষ্টা করুন।",
+  "Choose a location": "জায়গা বেছে নিন",
+  "Print a poster": "পোস্টার ছাপুন",
   "Enter a number from 0 to {value}.": "০ থেকে {value} এর মধ্যে সংখ্যা দিন।",
   "Report an empty shelf": "খালি তাকের খবর দিন",
   "Found since pickup (up to {count})": "সংগ্রহের পর খুঁজে পাওয়া গেছে (সর্বোচ্চ {count})",

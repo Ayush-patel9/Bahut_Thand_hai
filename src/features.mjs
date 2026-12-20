@@ -7,7 +7,7 @@ export const MAIN = ['tonight', 'runs', 'passbook', 'shelf'];
 // Pages reachable in this drive for this member, in navigation order.
 export function placesFor(workspace) {
   const role = workspace?.member?.role;
-  if (simpleDrive(workspace)) return { main: MAIN, more: ['incidents', 'activity'] };
+  if (simpleDrive(workspace)) return { main: MAIN, more: ['incidents', 'activity', 'posters'] };
   const more = ['overview', 'stock', 'requests', 'pickups', 'incidents', 'analytics', 'dispatch', 'activity', 'people', 'notifications']
     .filter((id) => (id !== 'notifications' || (workspace && role !== 'demo')) && (id !== 'people' || role === 'coordinator')
       && (id !== 'analytics' || ['coordinator', 'demo'].includes(role)));

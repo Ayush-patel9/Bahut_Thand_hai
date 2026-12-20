@@ -1,6 +1,15 @@
 // Hindi translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "Local preview. This code only works on this computer.": "स्थानीय पूर्वावलोकन। यह कोड सिर्फ़ इसी कंप्यूटर पर काम करता है।",
+  "Keep at the receiving desk. Anyone who scans can edit this drive.": "इसे सामान लेने की मेज़ पर रखें। स्कैन करने वाला कोई भी व्यक्ति इस अभियान में बदलाव कर सकता है।",
+  "Scan to try the blanket story": "कंबलों की कहानी आज़माने के लिए स्कैन करें",
+  "Scan when supplies arrive": "सामान आने पर स्कैन करें",
+  "Scan this QR code": "यह क्यूआर कोड स्कैन करें",
+  "Print": "छापें",
+  "Could not create the QR code. Try again.": "क्यूआर कोड नहीं बन सका। फिर कोशिश करें।",
+  "Choose a location": "स्थान चुनें",
+  "Print a poster": "पोस्टर छापें",
   "Enter a number from 0 to {value}.": "0 से {value} तक की संख्या डालें।",
   "Report an empty shelf": "खाली शेल्फ की सूचना दें",
   "Found since pickup (up to {count})": "पिकअप के बाद मिले (अधिकतम {count})",

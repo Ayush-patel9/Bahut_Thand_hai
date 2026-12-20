@@ -193,3 +193,19 @@ html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Ane
 
 .pickup-count { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; font-weight: 600; }
 .pickup-count input { max-width: 6rem; padding: .5rem; font: inherit; font-size: 1rem; color: var(--ink); border: 1px solid var(--quiet); border-radius: 6px; background: white; }
+
+.poster-page { max-width: 42rem; margin: auto; }
+.poster-controls, .poster-controls label { display: grid; gap: .75rem; min-width: 0; }
+.poster-controls select { width: 100%; padding: .75rem; color: var(--ink); font: inherit; }
+.poster { background: white; color: black; margin: 1rem auto; padding: 2rem; border: 2px solid; text-align: center; overflow-wrap: anywhere; }
+.poster img { display: block; width: min(100%, 9cm); height: auto; margin: .75rem auto; }
+.poster h2 { font-size: 2.25rem; line-height: 1.1; margin: .75rem 0; }
+.poster h3 { font-size: 1.5rem; }
+@media print {
+  @page { size: A4 portrait; margin: 15mm; }
+  body:has(.poster) :is(header, nav, .poster-controls, .skip-link, .toast) { display: none !important; }
+  body:has(.poster) :is(.app, main, .poster-page) { display: block; width: auto; margin: 0; padding: 0; }
+  .poster { break-inside: avoid; padding: 12mm; font-size: 16pt; }
+  .poster img { width: 9cm; }
+  .poster h2 { font-size: 30pt; }
+}

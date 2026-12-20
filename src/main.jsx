@@ -19,6 +19,7 @@ import { Tonight } from './Tonight.jsx';
 import { Passbook } from './Passbook.jsx';
 import { RunCard } from './RunCard.jsx';
 import { ReceiveCard } from './ReceiveCard.jsx';
+import { Posters } from './Posters.jsx';
 import { Dare } from './Dare.jsx';
 import { placesFor, simpleDrive } from './features.mjs';
 import { Activity, Dashboard, Registry } from './views.jsx';
@@ -37,6 +38,7 @@ const pages = [
   { id: 'runs', title: msg('Runs'), icon: Truck },
   { id: 'passbook', title: msg('Passbook'), icon: ClipboardList },
   { id: 'shelf', title: msg('Stock'), icon: Package },
+  { id: 'posters', title: msg('Print a poster'), icon: ClipboardList },
   { id: 'run', title: msg('Run'), icon: Truck },
   { id: 'receive', title: msg('Receive'), icon: Building2 },
   { id: 'overview', title: msg('Overview'), icon: LayoutGrid },
@@ -589,6 +591,7 @@ function App() {
           {workspace && page === 'overview' && <Dashboard key={session.id} workspace={workspace} go={go} open={open} />}
           {workspace && ['stock', 'requests', 'pickups'].includes(page) && registry(page)}
           {workspace && page === 'runs' && registry('pickups')}
+          {simple && page === 'posters' && <Posters workspace={workspace} id={session.id} go={go} />}
           {workspace && page === 'shelf' && <Shelf registry={registry} />}
           {workspace && page === 'tonight' && <Tonight id={session.id} workspace={workspace} go={go} open={open} perform={perform} refresh={() => refresh(session.id)} busy={busy}
             startOwn={() => create('own')} openDare={() => open({ kind: 'dare' })} />}
