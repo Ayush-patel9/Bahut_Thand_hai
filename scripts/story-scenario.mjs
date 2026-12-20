@@ -8,6 +8,24 @@ export const driveOf = (page) => new URL(page.url()).hash.match(/workspace=([^&]
 export const stepOf = (page) => page.locator('section.story').getAttribute('data-step').then(Number);
 export const tilesOf = (page) => page.getByTestId('statement').locator('.tile').count();
 export const totalOf = (page) => page.getByTestId('statement-total').textContent();
+
+// What a person sees in each row once the blankets stop sliding: the row's number and how many drawn blankets sit
+// inside the row's box. The tiles belong to their rows in the page from the start; only where they are drawn moves.
+export async function rowTiles(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=statement] .tile')]
+    .every((tile) => tile.getAnimations().every((a) => a.playState !== 'running')), null, { timeout: 5000 });
+  return page.getByTestId('statement').evaluate((statement) => {
+    const tiles = [...statement.querySelectorAll('.tile')].map((tile) => {
+      const b = tile.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    });
+    return [...statement.querySelectorAll('.st-row')].map((row) => {
+      const box = row.getBoundingClientRect();
+      const inside = tiles.filter(({ x, y }) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom).length;
+      return { who: row.querySelector('.st-who')?.firstChild?.textContent ?? '', shown: Number(row.querySelector('.st-n').textContent.replace(/\D/g, '')), inside };
+    });
+  });
+}
 export const storyText = (page) => page.getByTestId('story-text').textContent();
 
 // Opens an address from a blank page. A change of hash alone makes the app reload itself, which would race the next wait.
@@ -51,6 +69,7 @@ export async function waitStep(page, from, timeout = 15000) {
 export async function next(page, { keyboard = false } = {}) {
   const from = await stepOf(page);
   if (keyboard) {
+    await page.waitForSelector('[data-testid="story-next"]:not([disabled])');
     await focusByTab(page, '[data-testid="story-next"]');
     await page.keyboard.press('Enter');
   } else await page.getByTestId('story-next').click();

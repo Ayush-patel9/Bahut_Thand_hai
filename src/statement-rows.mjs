@@ -19,7 +19,7 @@ export function statementRows({ lot, holders, pickups, requests }) {
       road: () => [t('With {name}', { name: person }), t('On the way to {shelter}', { shelter: shelter(p?.requestId) })],
       back: () => [t('With {name}', { name: person }), t('Coming back to {point}', { point: lot.name })],
       shelter: () => [shelter(id), t('Confirmed on arrival')],
-      missing: () => [t('Not accounted for'), t('Last with {name}', { name: person })],
+      missing: () => [t('Short, reason not yet given'), t('Last with {name}', { name: person })],
       notfound: () => [t('Not found at pickup'), t('Logged at {point}, not on the shelf', { point: lot.name })],
       lost: () => [t('Damaged or lost'), t('Written off with a reason')],
     }[lane]?.() ?? [account, ''];
@@ -40,5 +40,5 @@ export function busiestLots(stock) {
 export function statementSentence(lot, rows) {
   // "1 blanket", not "1 blankets". Hindi and Bengali use the same word for one and many.
   const amount = (n) => getLanguage() === 'en' && n === 1 ? `1 ${lot.item.slice(0, -1).toLowerCase()}` : `${formatNumber(n)} ${t(lot.item).toLowerCase()}`;
-  return rows.filter((row) => row.units).map((row) => t('{amount}: {who}, {note}.', { amount: amount(row.units), who: row.who, note: row.note.toLowerCase() })).join(' ');
+  return rows.filter((row) => row.units).map((row) => t('{amount}: {who}, {note}.', { amount: amount(row.units), who: row.who, note: row.note.charAt(0).toLowerCase() + row.note.slice(1) })).join(' ');
 }

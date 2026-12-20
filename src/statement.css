@@ -55,6 +55,11 @@
 .btn.small { min-height: 44px; font-size: .9375rem; padding: 6px 12px; }
 .btn:disabled { opacity: .6; cursor: default; }
 .btn:focus-visible, .place:focus-visible, .link-button:focus-visible, .st a:focus-visible { outline: 3px solid var(--held); outline-offset: 3px; }
+/* A link inside a sentence that is still easy to hit with a thumb. */
+.text-link { color: var(--act); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; display: inline-block; padding: 10px 0; }
+.text-link:focus-visible { outline: 3px solid var(--held); outline-offset: 3px; }
+/* The stamp is tilted; its corners must not push a phone page sideways. */
+.st { overflow-x: clip; }
 .link-button { font: inherit; background: none; border: 0; padding: 6px 0; min-height: 44px; color: var(--act); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* Places: across the top on a laptop, along the bottom on a phone. */
@@ -65,6 +70,12 @@
 .place { font: inherit; font-size: 1rem; font-weight: 600; color: var(--ink); background: none; border: 0; border-bottom: 3px solid transparent; padding: 8px 2px 6px; min-height: 44px; cursor: pointer; }
 .place[aria-current='page'] { font-weight: 750; border-color: var(--ink); }
 .more-menu { position: relative; display: flex; }
+/* A tablet or a narrow laptop: the places get a row of their own under the brand and the buttons. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .app-simple .topbar { flex-wrap: wrap; height: auto; min-height: 66px; row-gap: 2px; padding-block: 8px 0; }
+  .app-simple .topbar .top-actions { margin-left: auto; }
+  .app-simple .places { order: 5; flex: 1 1 100%; }
+}
 .more-dropdown { top: 48px; left: 0; right: auto; }
 
 .tonight { display: grid; gap: 18px; }
@@ -130,8 +141,9 @@
 .dare small { color: var(--quiet); }
 .storm { display: grid; gap: 12px; }
 .storm h3 { margin: 0; font-size: 1.125rem; }
-.storm-marks { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(10, 28px); gap: 6px; }
-.storm-marks li { width: 28px; height: 28px; border: 2px solid var(--shelf); border-radius: 4px; display: grid; place-items: center; font-weight: 700; font-size: .875rem; color: var(--ink); }
+.storm { min-width: 0; }
+.storm-marks { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(10, minmax(0, 28px)); gap: 6px; }
+.storm-marks li { width: 100%; aspect-ratio: 1; border: 2px solid var(--shelf); border-radius: 4px; display: grid; place-items: center; font-weight: 700; font-size: .875rem; color: var(--ink); }
 .storm-marks li[data-mark='wait'] { border-style: dashed; }
 .storm-marks li[data-mark='yes'] { border-color: var(--shelter); background: var(--shelter); color: white; }
 .storm-marks li[data-mark='no'] { border-color: var(--quiet); color: var(--quiet); }

@@ -50,7 +50,7 @@ export function Storm() {
         {result.unsent > 0 && <p>{t('{count} could not be sent and were not counted as refused.', { count: result.unsent })}</p>}
         <p>{result.ok ? t('{counted} of {logged} accounted for, each promised to a different volunteer ({promised}). Answered in {ms} ms.', { counted: result.counted, logged: result.logged, promised: result.promised, ms: result.ms })
           : t('The passbook and the count disagree. No stamp until it is fixed.')}</p>
-        <a href={`/#workspace=${result.id}`} target="_blank" rel="noopener noreferrer">{t('Open that drive')}</a>
+        <a className="text-link" href={`/#workspace=${result.id}`} target="_blank" rel="noopener noreferrer">{t('Open that drive')}</a>
       </div>}
       <ErrorMessage message={error} />
       <button className="btn" type="button" data-testid="storm-go" disabled={running} onClick={go}>{running ? t('Sending…') : result ? t('Send them again') : t('Send 25 taps now')}</button>

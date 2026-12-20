@@ -320,8 +320,8 @@ function Shelf({ registry }) {
   return (
     <>
       <div className="tabs" role="tablist" aria-label={t('Stock')}>
-        <button type="button" role="tab" aria-selected={tab === 'stock'} onClick={() => setTab('stock')}>{t('On the shelf')}</button>
-        <button type="button" role="tab" aria-selected={tab === 'requests'} onClick={() => setTab('requests')}>{t('Shelters asking')}</button>
+        <button type="button" role="tab" className={tab === 'stock' ? 'tab tab-active' : 'tab'} aria-selected={tab === 'stock'} onClick={() => setTab('stock')}>{t('On the shelf')}</button>
+        <button type="button" role="tab" className={tab === 'requests' ? 'tab tab-active' : 'tab'} aria-selected={tab === 'requests'} onClick={() => setTab('requests')}>{t('Shelters asking')}</button>
       </div>
       <div role="tabpanel">{registry(tab)}</div>
     </>

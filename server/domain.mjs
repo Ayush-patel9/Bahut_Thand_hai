@@ -446,7 +446,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         // Destinations of the proposed legs let coordinators estimate the revised route before the driver decides.
         const legs = trial.pickups.filter(row => row.revision?.changeId === command.id)
           .map(row => ({ requestId: row.requestId, stockId: row.stockId, leg: row.revision.leg, quantity: row.quantity }));
-        p.proposal = { ...revision, planVersion:next.version+1, preview, legs };
+        p.proposal = { ...revision, planVersion:next.version+1, preview, legs, basis: planBasis(next, p) };
         message = 'Awaiting driver approval. ' + preview;
       }
       break;
@@ -455,10 +455,23 @@ export function applyCommand(workspace, command, now, extraIds = []) {
     case 'decline-plan': {
       const p = findRow(next.pickups,command.targetId,'Pickup');
       if (!p.proposal || p.proposal.id !== command.proposalId) throw new DomainError('Proposal changed.',409);
-      const {preview,legs,...revision} = p.proposal;
+      const {preview,legs,basis,...revision} = p.proposal;
       delete p.proposal;
-      message = command.type === 'decline-plan' ? 'Proposal withdrawn. Items remain with the driver.'
-        : reviseRun(next,{...revision,id:command.id},now,extraIds);
+      if (command.type === 'decline-plan') message = 'Proposal withdrawn. Items remain with the driver.';
+      else if (revision.planVersion === next.version || !basis) message = reviseRun(next,{...revision,id:command.id},now,extraIds);
+      else {
+        // Something else changed in the drive after the proposal (a jacket claim, an expiry). The yes still stands if
+        // the run and every shelter's need for this item are as they were, and the change gives exactly the legs the
+        // driver was shown. Otherwise the coordinator proposes again.
+        if (basis !== planBasis(next, p)) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
+        const fresh = {...revision,id:command.id,planVersion:next.version};
+        const trial = structuredClone(next);
+        reviseRun(trial,fresh,now,extraIds);
+        const again = trial.pickups.filter(row => row.revision?.changeId === command.id)
+          .map(row => ({ requestId: row.requestId, stockId: row.stockId, leg: row.revision.leg, quantity: row.quantity }));
+        if (JSON.stringify(again) !== JSON.stringify(legs)) throw new DomainError('Plan changed. Refresh and review this delivery again.',409);
+        message = reviseRun(next,fresh,now,extraIds);
+      }
       break;
     }
     case 'expire': {
@@ -851,6 +864,17 @@ function makeSpace(pickups, count) {
     if (index < 0) throw new DomainError('This workspace has reached its pickup limit.', 409);
     pickups.splice(index, 1);
   }
+}
+
+// What a proposed change of plan rests on: the run itself and every shelter's need for the same item, as stored.
+// A short FNV-1a digest keeps the proposal small; the module also runs in the browser, so no node:crypto.
+function planBasis(workspace, pickup) {
+  const { proposal, ...run } = pickup;
+  const item = workspace.requests.find((request) => request.id === pickup.requestId)?.item;
+  const text = JSON.stringify([run, workspace.requests.filter((request) => request.item === item)]);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0).toString(36);
 }
 
 function reviseRun(next, command, now, extraIds) {

@@ -8,6 +8,7 @@ import { passbookRows } from './passbook-text.mjs';
 import { usePassbook } from './Passbook.jsx';
 import { getJson, ledgerPath } from './client.mjs';
 import { storyDrive } from './features.mjs';
+import { storyRuns } from './story.mjs';
 import { dateTime, formatNumber, t } from './i18n.mjs';
 import { ErrorMessage } from './ui.jsx';
 
@@ -36,7 +37,7 @@ export function needsYou(workspace, now = new Date().toISOString()) {
       action: { label: t('Let someone else go'), command: { type: 'reopen', targetId: p.id } } });
   }
   for (const p of workspace.pickups) {
-    if (p.proposal) items.push({ key: `change-${p.id}`, rank: 2, text: t('{name} has not answered the change to {shelter} yet.', { name: p.volunteer, shelter: shelterName(workspace, p.requestId) }),
+    if (p.proposal) items.push({ key: `change-${p.id}`, rank: 2, text: t('{name} has not answered the change of plan for the run to {shelter} yet.', { name: p.volunteer, shelter: shelterName(workspace, p.requestId) }),
       action: { label: t('Open run'), run: rootOf(p) } });
   }
   for (const p of workspace.pickups) {
@@ -97,7 +98,9 @@ function CoordinatorTonight({ id, workspace, go, open, perform, refresh, busy, s
   // The stamp belongs to the version it checked: any newer change takes it away until the next tally.
   const stamped = tally?.ok === true && tally.version === workspace.version;
   const counted = lot && tally?.lots?.find((entry) => entry.stockId === lot.id);
-  const story = storyDrive(workspace) && !skipped;
+  // The story has at most one unsplit blanket run. A drive with more (the 25-tap dare's drive, or claims made by hand)
+  // is no longer the story, so the bar would only misread it.
+  const story = storyDrive(workspace) && !skipped && storyRuns(workspace).filter((p) => !p.revision).length <= 1;
   const ready = workspace.matches.length;
 
   const footer = (
@@ -106,7 +109,7 @@ function CoordinatorTonight({ id, workspace, go, open, perform, refresh, busy, s
       {stamped && <div className="stamp" data-fresh="" data-testid="stamp" role="status">
         <b lang="hi">हिसाब बराबर</b>
         <span>{t('Tallied, {counted} of {logged}', { counted: counted?.counted ?? lot.quantity, logged: lot.quantity })}</span>
-        <small>{t('{lines} passbook lines', { lines: tally.lines })}</small>
+        <small>{tally.lines === 1 ? t('{lines} passbook line', { lines: 1 }) : t('{lines} passbook lines', { lines: tally.lines })}</small>
       </div>}
       {tally && tally.ok === false && tally.version === workspace.version && <p className="tally-bad" role="alert">
         {tally.error ?? t('The passbook and the count disagree. No stamp until it is fixed.')}{tally.problems?.[0] && <> {t('First problem at line {version}: {reason}', { version: tally.problems[0].version, reason: tally.problems[0].reason })}</>}</p>}
@@ -179,7 +182,7 @@ function Ready({ id, workspace, open, busy, title, more }) {
       {!matches.length && <p className="muted">{t('Nothing is waiting right now. This page updates by itself.')}</p>}
       <ul className="ready">{matches.map((match) => <li key={match.stockId + match.requestId}>
         <span><strong>{t('{count} {item} for {shelter}', { count: match.quantity, item: t(point(match.stockId)?.item ?? 'Items').toLowerCase(), shelter: shelterName(workspace, match.requestId) })}</strong>
-          <small>{t('From {point}', { point: point(match.stockId)?.name })} · <a href={whatsApp(loadMessage(workspace, match, driveLink(id)))} target="_blank" rel="noopener noreferrer">{t('Share on WhatsApp')}</a></small></span>
+          <small>{t('From {point}', { point: point(match.stockId)?.name })} · <a className="text-link" href={whatsApp(loadMessage(workspace, match, driveLink(id)))} target="_blank" rel="noopener noreferrer">{t('Share on WhatsApp')}</a></small></span>
         <button className="btn small" type="button" disabled={busy}
           onClick={() => open({ kind: 'claim', match: { ...match, source: point(match.stockId), request: workspace.requests.find((r) => r.id === match.requestId) } })}>{t('Take')}</button>
       </li>)}</ul>

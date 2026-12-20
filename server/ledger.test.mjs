@@ -269,6 +269,51 @@ function fuzz(seed, target, { privateDrive, lateStart }) {
   return { drives: finished, accepted, refused, kinds };
 }
 
+test("the driver's yes stands after an unrelated change, and is refused after a change to the same need", () => {
+  const now = '2026-12-20T15:00:00.000Z';
+  const proposed = () => {
+    const drive = book(storyWorkspace(now), now);
+    const s = drive.state;
+    const blankets = s.stock.find((lot) => lot.item === 'Blankets');
+    const jackets = s.stock.find((lot) => lot.item === 'Jackets');
+    const seva = s.requests.find((r) => r.name === 'Seva Community Home');
+    const asha = s.requests.find((r) => r.name === 'Asha Night Shelter' && r.item === 'Blankets');
+    const ashaJackets = s.requests.find((r) => r.name === 'Asha Night Shelter' && r.item === 'Jackets');
+    const pickupBy = '2026-12-20T15:30:00.000Z';
+    const claim = { id: randomUUID(), type: 'claim', stockId: blankets.id, requestId: seva.id, quantity: 20, volunteer: 'Priya', pickupBy };
+    drive.apply(claim, now);
+    drive.apply({ id: randomUUID(), type: 'collect', targetId: claim.id }, now);
+    drive.apply({ id: randomUUID(), type: 'edit-request', targetId: seva.id, quantity: 12, priority: seva.priority, planVersion: drive.state.version }, now);
+    drive.apply({ id: randomUUID(), type: 'revise-run', targetId: claim.id, sourceTotal: 12, toRequestId: asha.id, confirmed: true, planVersion: drive.state.version }, now);
+    const proposal = drive.state.pickups.find((p) => p.id === claim.id).proposal;
+    assert.ok(proposal);
+    return { drive, claim, proposal, blankets, jackets, asha, ashaJackets, pickupBy };
+  };
+  const yes = (drive, claim, proposal) => drive.apply({ id: randomUUID(), type: 'accept-plan', targetId: claim.id, proposalId: proposal.id }, now);
+
+  // Ravi claims the jackets between the proposal and Priya's answer: her yes still splits the bag 12 + 8.
+  {
+    const { drive, claim, proposal, blankets, jackets, ashaJackets, pickupBy } = proposed();
+    drive.apply({ id: randomUUID(), type: 'claim', stockId: jackets.id, requestId: ashaJackets.id, quantity: 6, volunteer: 'Ravi', pickupBy }, now);
+    yes(drive, claim, proposal);
+    const legs = drive.state.pickups.filter((p) => p.revision?.rootId === claim.id && p.id !== claim.id);
+    assert.deepEqual(legs.map((p) => `${p.revision.leg} ${p.quantity}`).sort(), ['keep 12', 'send 8']);
+    assert.ok(!drive.state.pickups.some((p) => p.proposal), 'no change is left waiting');
+    assert.deepEqual(Object.values(holders(drive.state, blankets.id)).sort((a, b) => a - b), [8, 12]);
+    const sum = tally(drive.state, drive.lines);
+    assert.equal(sum.ok, true, JSON.stringify(sum.problems));
+  }
+  // Asha's need for blankets changes before the answer: the yes is refused and nothing moves.
+  {
+    const { drive, claim, proposal, blankets, asha } = proposed();
+    drive.apply({ id: randomUUID(), type: 'edit-request', targetId: asha.id, quantity: asha.quantity - 3, priority: asha.priority, planVersion: drive.state.version }, now);
+    const before = structuredClone(drive.state.pickups);
+    assert.throws(() => yes(drive, claim, proposal), /Plan changed/);
+    assert.deepEqual(drive.state.pickups, before);
+    assert.deepEqual(holders(drive.state, blankets.id), { [`road:${claim.id}`]: 20 });
+  }
+});
+
 test('the real reducer keeps the books for 21,000 random accepted changes over three seeds', () => {
   const runs = [
     fuzz(11, 7000, { privateDrive: false, lateStart: false }),

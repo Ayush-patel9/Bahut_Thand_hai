@@ -1,0 +1,50 @@
+# npm run test:browser, 20 December 2026 09:43 IST, exit 0, 41 PASS
+# Temporary folders replaced with <tmp>.
+
+> warmroute@1.0.0 test:browser
+> node scripts/browser-checks.mjs && node scripts/private-drive-checks.mjs && node scripts/field-checks.mjs && node scripts/map-checks.mjs && node scripts/incident-checks.mjs && node scripts/tracking-checks.mjs && node scripts/notification-checks.mjs && node scripts/directory-checks.mjs && node scripts/import-checks.mjs && node scripts/analytics-checks.mjs && node scripts/language-checks.mjs && node scripts/accessibility-checks.mjs
+
+Screenshots <tmp>
+PASS: two browsers, preview, race, offer, old receipt, split, full deliveries, CSV and draft
+PASS demo race and all navigation pages
+PASS lost response, limited room, 2/2/5/5 returns, escaped CSV and zero receipt
+PASS full return, stale preview, jacket recovery
+PASS blank persistence, failed fetch retry and switching during a write
+<tmp>
+PASS overview
+PASS claim
+PASS conflict
+PASS edit
+PASS surplus
+PASS proposal
+PASS approve
+PASS split
+PASS qr
+PASS receipt
+PASS offline receipt persisted across reload and reconciled online
+PASS final
+PASS dispatch
+PASS hindi
+PASS pledge of three added only two inspected items
+PASS five independent sessions, 60 of 60 received, three separate QR handoffs
+PASS 390px touch layout, three languages, service worker ready
+PASS service worker registered pickup reminder
+PASS unchanged pickup does not repeat the alert
+PASS passkey enrollment and original invitation retirement
+PASS fresh sign-in with virtual authenticator restores assigned pickup
+PASS shortage heatmap, offline tiles, filters, markers, keyboard and mobile
+PASS: receipt corrections and incident reports in two browsers
+PASS live location consent, reconnect, trip markers, delay flag, estimate fallback, stale flag, pause, stop and role limits
+PASS notification centre, preferences, closed-app reminders, scheduler idempotence, denied permission and role scoping
+PASS directories, search and filters, profile limits, deactivation with live work, reassignment and access control
+PASS bulk imports, templates, validation, duplicates, archive protection, catalog and drive switching
+PASS analytics: sample drive, figures match the API, CSV and PDF exports, filters, scenarios, mocked and failed weather, keyboard, 360px, offline fallback and role scoping
+PASS English: claim, delivery, reload keeps en, typed name unchanged
+PASS हिन्दी: claim, delivery, reload keeps hi, typed name unchanged
+PASS বাংলা: claim, delivery, reload keeps bn, typed name unchanged
+PASS browser language is the default and a saved choice wins
+axe-core + layout scans finished for 3 languages at 1280 and 360 px
+PASS English: keyboard-only skip link, focus ring, dialog focus trap and map data
+PASS हिन्दी: keyboard-only skip link, focus ring, dialog focus trap and map data
+PASS বাংলা: keyboard-only skip link, focus ring, dialog focus trap and map data
+PASS axe-core: no violations; no untranslated interface text

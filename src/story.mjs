@@ -21,7 +21,9 @@ export function storyStep(workspace) {
   }
   if (runs.some((p) => p.status === 'in_transit')) return 5;
   const open = (workspace.incidents ?? []).some((i) => i.stockId === STORY_LOT && i.status !== 'resolved');
-  if (runs.some((p) => p.unaccounted > 0) || open) return 6;
+  // Only a leg a shelter counted can be short. A leg on its way back to the shelf is not lost, so it does not hold
+  // the story at step 6 and is never written off by it.
+  if (runs.some((p) => p.status === 'delivered' && p.unaccounted > 0) || open) return 6;
   return 7;
 }
 

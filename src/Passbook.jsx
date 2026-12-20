@@ -42,7 +42,7 @@ export function Passbook({ id, workspace, go }) {
         <Button onClick={() => setQuiet(!quiet)} aria-pressed={quiet}>{t('Show changes that moved nothing')}</Button>
       </div>}
       {tally && tally.ok !== undefined && <p className={`pb-tally ${tally.ok === false ? 'pb-bad' : ''}`} role="status">
-        {tally.ok === true && t('The passbook adds up: {lines} lines, through change {through}.', { lines: tally.lines ?? ledger.lines.length, through: tally.through })}
+        {tally.ok === true && ((tally.lines ?? ledger.lines.length) === 1 ? t('The passbook adds up: {lines} line, through change {through}.', { lines: 1, through: tally.through }) : t('The passbook adds up: {lines} lines, through change {through}.', { lines: tally.lines ?? ledger.lines.length, through: tally.through }))}
         {tally.ok === false && t('The passbook and the count disagree. No stamp until it is fixed.')}
         {tally.ok === null && (tally.reason ?? t('This passbook cannot be added up from its first line.'))}
       </p>}

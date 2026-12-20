@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { savedName } from './client.mjs';
-import { dateTime, formatNumber, t, translate } from './i18n.mjs';
+import { dateTime, formatNumber, getLanguage, t, translate } from './i18n.mjs';
 import { announce, chooseVoice, setVoice, voiceAfterTap, voiceOn } from './voice.mjs';
 import { ErrorMessage } from './ui.jsx';
 
@@ -124,7 +124,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
     case 'missing': {
       const short = legs.filter((p) => p.unaccounted > 0);
       const count = short.reduce((sum, p) => sum + p.unaccounted, 0);
-      headline = t('{count} {item} not accounted for', { count, item: things });
+      headline = t('{count} {item} not accounted for', { count, item: count === 1 && getLanguage() === 'en' ? things.replace(/s$/, '') : things });
       lines = short.map((p) => ({ n: p.unaccounted, title: shelterOf(workspace, p.requestId)?.name, detail: t('Received {received} of {quantity}', { received: p.received ?? p.quantity, quantity: p.quantity }) }));
       note = t('It stays on the books, last with you, until it is explained.');
       main = { label: t('See the passbook'), testid: 'run-main', onClick: () => go('passbook') };

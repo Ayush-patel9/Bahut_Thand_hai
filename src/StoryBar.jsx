@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FIRST, NAMES, SECOND, SECOND_JACKETS, STORY_JACKETS, STORY_LOT, storyPeople, storyRuns, storyStep } from './story.mjs';
 import { t } from './i18n.mjs';
 import { ErrorMessage } from './ui.jsx';
@@ -11,6 +11,14 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
   const { winner, other } = storyPeople(workspace);
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
+  // A quick double tap must not answer the next step too (the next step can be the driver's yes), so the button
+  // waits a moment each time the step changes.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    setSettling(true);
+    const timer = setTimeout(() => setSettling(false), 700);
+    return () => clearTimeout(timer);
+  }, [step]);
   const ids = useRef({});
   const idFor = (name) => (ids.current[name] ??= crypto.randomUUID());
   const seva = workspace.requests.find((r) => r.id === FIRST);
@@ -58,7 +66,7 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
     },
     6: async () => {
       let state = workspace;
-      const short = storyRuns(state).find((p) => p.unaccounted > 0);
+      const short = storyRuns(state).find((p) => p.status === 'delivered' && p.unaccounted > 0);
       let report = (state.incidents ?? []).find((i) => i.stockId === STORY_LOT && i.status !== 'resolved');
       if (short && !report) {
         state = await send('report', { type: 'report-incident', targetId: short.id, kind: 'damaged', quantity: short.unaccounted, note: 'One blanket is torn.' });
@@ -76,7 +84,7 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
   const kept = sum(legs.filter((p) => p.requestId === FIRST && p.status === 'delivered'), (p) => p.received ?? p.quantity);
   const sent = sum(legs.filter((p) => p.requestId === SECOND && p.status === 'delivered'), (p) => p.received ?? p.quantity);
   const lost = sum(legs, (p) => p.writtenOff ?? 0);
-  const loose = sum(legs, (p) => p.unaccounted ?? 0);
+  const loose = sum(legs.filter((p) => p.status === 'delivered'), (p) => p.unaccounted ?? 0);
   const jackets = workspace.stock.find((l) => l.id === STORY_JACKETS)?.quantity ?? 0;
   const texts = {
     1: [t('{count} blankets are at {point}. {shelter} asked for all {need} tonight.', { count: lot?.quantity ?? 0, point: lot?.name, shelter: seva?.name, need: seva?.quantity ?? 0 }), t('Let two volunteers tap Take')],
@@ -91,6 +99,7 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
   };
   const [text, label] = texts[step] ?? texts[7];
   const go = async () => {
+    if (settling) return;
     setError('');
     setWorking(true);
     try { await actions[step](); }
@@ -106,7 +115,7 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
         <ErrorMessage message={error} />
       </div>
       <div className="story-actions">
-        {label && <button className="btn" type="button" data-testid="story-next" disabled={busy || working} onClick={go}>{error ? t('Try that step again') : label}</button>}
+        {label && <button className="btn" type="button" data-testid="story-next" disabled={busy || working || settling} onClick={go}>{error ? t('Try that step again') : label}</button>}
         {!label && <>
           <button className="btn" type="button" data-testid="story-own" disabled={busy} onClick={startOwn}>{t('Start my own drive')}</button>
           <button className="btn alt" type="button" data-testid="story-dare" onClick={openDare}>{t('Try to make it lose a blanket')}</button>

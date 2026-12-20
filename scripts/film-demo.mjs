@@ -63,17 +63,27 @@ async function main() {
   const out = '.work/film';
   mkdirSync(join(out, 'stills'), { recursive: true });
   let site = process.env.WARMROUTE_URL?.replace(/\/$/, '');
-  let server, data;
+  let server, database;
   if (!site) {
-    data = await mkdtemp(join(tmpdir(), 'warmroute-film-'));
-    server = spawn(process.execPath, ['server/http.mjs'], { env: { ...process.env, WARMROUTE_TABLE: '', DYNAMODB_ENDPOINT: '', WARMROUTE_STORAGE: 'file', WARMROUTE_DATA_DIR: data, WARMROUTE_SWEEP_MS: '0', PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
+    // The same storage the public stack uses: the DynamoDB API (ExtendDB in memory), the drive and its passbook
+    // written in one transaction. So what the film shows is what the captions say.
+    const { startLocalDatabase } = await import('./local-database.mjs');
+    const { createWorkspaceTable } = await import('./create-table.mjs');
+    database = await startLocalDatabase({ memory: true });
+    Object.assign(process.env, database.environment);
+    await createWorkspaceTable();
+    server = spawn(process.execPath, ['server/http.mjs'], { env: { ...process.env, WARMROUTE_DEMO_ONLY: 'true', WARMROUTE_SWEEP_MS: '0', PORT: '0' }, stdio: ['ignore', 'pipe', 'inherit'] });
     const [line] = await once(server.stdout, 'data');
     site = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
   }
   try {
     const created = await fetch(`${site}/api/workspaces`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'story' }) }).then((r) => r.json());
     const id = created.id;
-    const still = (page, name) => page.screenshot({ path: join(out, 'stills', `${name}.png`) });
+    // A still waits until every drawn blanket has finished sliding, so each row shows its own count.
+    const still = async (page, name) => {
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 });
+      await page.screenshot({ path: join(out, 'stills', `${name}.png`) });
+    };
     const result = await film({
       chromium, launch: { channel: 'chrome' }, out,
       stage: {
@@ -86,12 +96,13 @@ async function main() {
       scenario: async ({ pages: { laptop, phone }, say }) => {
         laptop.setDefaultTimeout(20000); phone.setDefaultTimeout(20000);
         await laptop.getByTestId('statement').waitFor();
+        await say('For student groups taking donated blankets to night shelters.', 3);
         await still(laptop, '1-twenty-at-the-gate');
         await say('20 blankets at Hostel Gate. Seva Community Home asked for all 20.', 4);
         await next(laptop);
         const drive = await readDrive(site, id);
         const run = drive.pickups.find((p) => p.stockId === 'lot-blankets' && p.status === 'claimed');
-        await say(`Two volunteers tap Take at once. ${run.volunteer} gets them.`, 3);
+        await say(`Two volunteers tap Take at once. One wins: this time, ${run.volunteer}.`, 3);
         await still(laptop, '2-one-winner');
         await visit(phone, `${site}/#workspace=${id}&run=${run.id}`);
         await phone.getByTestId('run-card').waitFor();
@@ -115,14 +126,14 @@ async function main() {
           if (count !== null) {
             await phone.getByTestId('receive-count').fill(String(count));
             await phone.getByLabel('What is wrong with the rest?').selectOption('Damaged');
-            await say('Asha counts 7. One is torn.', 3);
+            await still(phone, '6-counted-at-the-door');
+            await say('Asha counts 7 and marks one damaged.', 3);
           } else await say('Each shelter counts what arrived. Seva: 12.', 3);
           await phone.getByTestId('receive-confirm').click();
           await phone.getByRole('heading', { name: 'Nothing is on the way right now.' }).waitFor();
         }
-        await still(phone, '6-counted-at-the-door');
         await laptop.waitForFunction(() => document.querySelector('section.story')?.dataset.step === '6', null, { timeout: 8000 });
-        await say('The torn one is written off, with a reason.', 3);
+        await say('The damaged one is written off. The passbook keeps the line.', 3);
         await next(laptop);
         await laptop.getByTestId('stamp').waitFor();
         await still(laptop, '7-hisaab-barabar');
@@ -136,6 +147,8 @@ async function main() {
         const text = await laptop.getByTestId('storm-result').textContent();
         const [, accepted, refused] = text.match(/(\d+) got one\. (\d+) were told/) ?? [];
         await say(`${accepted} got one. ${refused} were told none were left. Nobody was promised the 21st.`, 5);
+        await say('Each change saves the drive and its passbook line in one DynamoDB transaction.', 4);
+        await say('API Gateway and Lambda run it. One SAM template builds it.', 3);
         console.log('story step at the end:', await stepOf(laptop), '| taps:', accepted, 'yes,', refused, 'no');
       },
     });
@@ -143,7 +156,7 @@ async function main() {
   } finally {
     server?.kill();
     if (server) await once(server, 'exit').catch(() => {});
-    if (data) await rm(data, { recursive: true, force: true });
+    await database?.stop();
   }
 }
 

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { storyStep } from '../src/story.mjs';
-import { expectedFacts, next, openStory, ownDrive, playStory, readDrive, readPassbook, stepOf, storyText, tilesOf, totalOf, visit, waitStep } from './story-scenario.mjs';
+import { expectedFacts, next, openStory, ownDrive, playStory, readDrive, readPassbook, rowTiles, stepOf, storyText, tilesOf, totalOf, visit, waitStep } from './story-scenario.mjs';
 
 if (!existsSync('dist/index.html')) throw new Error('Build the app first: npm run build');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -50,6 +50,10 @@ async function open(width, height = 860, options = {}) {
 }
 
 async function axe(page, where) {
+  // Judge the settled page: a stamp or a blanket in mid-flight is faded on purpose for a fraction of a second.
+  await page.waitForFunction(() => document.getAnimations()
+    .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+    .every((a) => a.playState !== 'running'), null, { timeout: 5000 });
   const found = await page.evaluate(async () => (await window.axe.run(document, {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] },
     rules: { region: { enabled: false } },
@@ -71,6 +75,7 @@ async function checkStep(page, id, label) {
   assert.equal(await stepOf(page), step, `${label}: the bar shows the server's step`);
   assert.equal(await totalOf(page), '20 of 20', `${label}: total`);
   assert.equal(await tilesOf(page), 20, `${label}: 20 blankets drawn`);
+  for (const row of await rowTiles(page)) assert.equal(row.inside, row.shown, `${label}: ${row.who} says ${row.shown}, ${row.inside} blankets drawn in its row`);
   const text = await storyText(page);
   for (const fact of facts) assert.ok(text.includes(fact), `${label}: "${text}" should mention "${fact}"`);
   const book = await readPassbook(site, id);
@@ -175,7 +180,19 @@ try {
     await zoomed.getByTestId('statement').waitFor();
     await fits(zoomed, 'Tonight at 200 % zoom');
     await zoomed.context().close();
-    console.log('PASS run card (change, road) and receive card: axe and 360 px; 200 % zoom');
+    // A tablet: the places, the language menu and the buttons must share the top without pushing the page sideways.
+    for (const width of [820, 1024]) {
+      const tablet = await open(width, 900);
+      await visit(tablet, `${site}/#workspace=${id}`);
+      await tablet.getByTestId('statement').waitFor();
+      for (const place of ['Tonight', 'Runs', 'Passbook', 'Stock']) {
+        await tablet.getByRole('button', { name: place, exact: true }).first().click();
+        await tablet.waitForTimeout(300);
+        await fits(tablet, `${place} at ${width}px`);
+      }
+      await tablet.context().close();
+    }
+    console.log('PASS run card (change, road) and receive card: axe and 360 px; 200 % zoom; places at 820 and 1024 px');
   }
 
   // 3. Reload in the middle of step 3, then carry on; a second browser sees each change within 3 s.
@@ -201,11 +218,12 @@ try {
     assert.equal(drive.pickups.filter((p) => p.proposal).length, 1, 'one change waiting, never two');
     assert.equal(drive.requests.find((r) => r.id === 'need-seva').quantity, 12);
     await checkStep(page, id, 'after the reload');
+    const atStep = (s) => watcher.waitForFunction((want) => document.querySelector('section.story')?.dataset.step === String(want), s, { timeout: 3000 });
+    await atStep(await stepOf(page));
     for (let i = 0; i < 3; i++) {
-      const before = await stepOf(watcher);
       const from = Date.now();
       const now = await next(page);
-      await waitStep(watcher, before, 3000);
+      await atStep(now);
       const lag = Date.now() - from;
       assert.equal(await stepOf(watcher), now);
       console.log(`  second browser saw step ${now} after ${lag} ms`);
@@ -224,6 +242,8 @@ try {
     await playStory(page, { keyboard: true, after: async (step) => {
       page.allowConflicts = false;
       if (step < 7) {
+        // The button rests for a moment after each step (a double tap must not answer the next one).
+        await page.waitForSelector('[data-testid="story-next"]:not([disabled])');
         const ring = await page.evaluate(() => {
           const button = document.querySelector('[data-testid="story-next"]');
           button.focus();

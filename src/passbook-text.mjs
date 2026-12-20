@@ -23,7 +23,7 @@ export function sentence(move, line, first) {
       : t('Plan changed, {count} now for {shelter}', { count, shelter: where(move.to) });
     case 'road>back': return t('Plan changed, {count} coming back', { count });
     case 'road>shelter': return t('{shelter} confirmed {count}', { shelter: where(move.to), count });
-    case 'road>missing': return t('{count} did not arrive at {shelter}', { count, shelter: where(move.from) });
+    case 'road>missing': return t('{count} short at {shelter}', { count, shelter: where(move.from) });
     case 'missing>shelter': return t('{shelter} confirmed {count} more', { shelter: where(move.to), count });
     case 'missing>shelf':
     case 'back>shelf': return t('Back on the shelf at {point}', { point });
@@ -45,7 +45,7 @@ export function holderName(account, labels, point) {
     case 'road': return t('with {name}', { name: label.volunteer || t('a volunteer') });
     case 'back': return t('coming back with {name}', { name: label.volunteer || t('a volunteer') });
     case 'shelter': return label.shelter || t('the shelter');
-    case 'missing': return t('not accounted for');
+    case 'missing': return t('short, reason not yet given');
     case 'lost': return t('damaged or lost');
     case 'outside': return t('outside the drive');
     default: return account;
