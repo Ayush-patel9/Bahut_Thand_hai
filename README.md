@@ -366,9 +366,9 @@ Built for **Winter Hacks** by WeMakeDevs and AWS.
 
 | | Contributions |
 | --- | --- |
+| **[Ayush Patel](https://github.com/Ayush-patel9)** (team leader) | Baseline app, recording of actual deliveries and returned stock, deadline-aware planning and pickup recovery |
 | **[Jashandeep Singh Bedi](https://github.com/Jdsb06)** | Hindi and Bengali translation and accessibility checks, bulk import and export, directories, notification centre, live tracking, receipt corrections and incident reports, stress and concurrency tests |
 | **[Kanav Kumar](https://github.com/KINGKK-007)** | Passbook and ledger design, Tonight and Runs screens and the 20-blanket story, SAM template and AWS stack, the 25-tap dare, analytics, posters, WhatsApp sharing, README and demo film |
 | **[Soham Banerjee](https://github.com/oki-dokii)** | Passkeys, QR receipts, scheduled expiry, multilingual dispatch tools, shelter-needs map, GitHub Actions, private-drive handoff tests |
-| **[Ayush Patel](https://github.com/Ayush-patel9)** | Baseline app, recording of actual deliveries and returned stock, deadline-aware planning and pickup recovery |
 
 See the [write-up](docs/SUBMISSION.md), [credits](CREDITS.md) and the [MIT licence](LICENSE).
