@@ -11,9 +11,7 @@
 ![Region](https://img.shields.io/badge/region-ap--south--1%20(Mumbai)-232F3E)
 [![MIT](https://img.shields.io/badge/licence-MIT-2ea44f)](LICENSE)
 
-**[▶ Try the live story](https://qhlgxb26me.execute-api.ap-south-1.amazonaws.com/?new=story)** &nbsp;·&nbsp; [Architecture](#how-it-runs-on-aws) &nbsp;·&nbsp; [Proof](#proof-not-promises) &nbsp;·&nbsp; [Run it](#run-it-yourself) &nbsp;·&nbsp; [Judge FAQ](#questions-a-judge-might-ask)
-
-<!-- DEMO VIDEO: add "[▶ Watch the 3-minute demo](YOUTUBE_URL)" to the links line above once the video is uploaded -->
+**[▶ Watch the 3-minute demo](https://youtu.be/TjJdw0ClzZY)** &nbsp;·&nbsp; **[Try the live story](https://qhlgxb26me.execute-api.ap-south-1.amazonaws.com/?new=story)** &nbsp;·&nbsp; [Architecture](#how-it-runs-on-aws) &nbsp;·&nbsp; [Proof](#proof-not-promises) &nbsp;·&nbsp; [Run it](#run-it-yourself) &nbsp;·&nbsp; [Judge FAQ](#questions-a-judge-might-ask)
 
 ![The final count shows 12 at Seva, 7 at Asha and 1 written off, with the हिसाब बराबर stamp](docs/images/tally.jpg)
 
