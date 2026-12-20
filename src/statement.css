@@ -190,3 +190,6 @@ html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Ane
   .story { grid-template-columns: auto minmax(0, 1fr); }
   .story-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
+
+.pickup-count { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; font-weight: 600; }
+.pickup-count input { max-width: 6rem; padding: .5rem; font: inherit; font-size: 1rem; color: var(--ink); border: 1px solid var(--quiet); border-radius: 6px; background: white; }

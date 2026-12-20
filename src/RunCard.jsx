@@ -29,6 +29,7 @@ const time = (at) => at ? dateTime(at, { timeStyle: 'short' }) : null;
 
 export function RunCard({ id, workspace, runId, perform, busy, go }) {
   const [error, setError] = useState('');
+  const [count, setCount] = useState(null);
   const [handing, setHanding] = useState(null);
   const { kind, legs } = runState(workspace, runId);
   const name = legs[0]?.volunteer || savedName(id);
@@ -64,6 +65,10 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
     try { await perform(command); } catch (failure) { setError(failure.message); }
   };
   const first = legs[0];
+  const input = count?.id === first?.id && count?.promised === first?.quantity ? count?.value : String(first?.quantity);
+  const counted = Number(input);
+  const collecting = ['claimed', 'late'].includes(kind);
+  const valid = !collecting || (input !== '' && Number.isInteger(counted) && counted >= 0 && counted <= first.quantity);
   const units = legs.reduce((sum, p) => sum + p.quantity, 0);
   const things = first ? item(workspace, first) : '';
   const shelter = first && shelterOf(workspace, first.requestId);
@@ -79,7 +84,9 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
       const point = pointOf(workspace, first);
       headline = kind === 'late' ? t('Still going?') : t('Take {count} {item} to {shelter}', { count: units, item: things, shelter: shelter?.name });
       lines = [{ n: units, title: point?.name, detail: first.pickupBy ? t('Pick up by {time}', { time: time(first.pickupBy) }) : t('Pick up when you can') }];
-      main = { label: t('I’ve picked them up'), testid: 'run-main', onClick: () => { voiceAfterTap(); setVoiceState(voiceOn()); return run({ type: 'collect', targetId: first.id, planVersion: workspace.version }); } };
+      if (!valid) note = t('Enter a number from 0 to {count}.', { count: first.quantity });
+      else if (counted < first.quantity) note = t('{count} not found at pickup', { count: first.quantity - counted });
+      main = { label: counted === 0 ? t('Report an empty shelf') : t('I’ve picked them up'), testid: 'run-main', onClick: () => { voiceAfterTap(); setVoiceState(voiceOn()); return run({ type: 'collect', counted, targetId: first.id, planVersion: workspace.version }); } };
       second = { label: kind === 'late' ? t('Let someone else go') : t('I can’t go'), testid: 'run-second', onClick: () => run({ type: 'release', targetId: first.id }) };
       break;
     }
@@ -154,6 +161,10 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
       </div>
       <div className="run-body">
         {lines.map((line, index) => <div className="drop" key={index}><b>{formatNumber(line.n)}</b><div><strong>{line.title}</strong>{line.detail && <span>{line.detail}</span>}</div></div>)}
+        {collecting && <label className="pickup-count">{t('How many did you count?')}
+          <input type="number" inputMode="numeric" min="0" max={first.quantity} value={input} data-testid="pickup-count"
+            onChange={e => setCount({ id: first.id, promised: first.quantity, value: e.target.value })} />
+        </label>}
         {note && <p className="run-note">{note}</p>}
         <ErrorMessage message={error} />
       </div>
@@ -165,7 +176,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
         {['road', 'change'].includes(kind) && (hasVoice
           ? <button className="run-voice" type="button" aria-pressed={voice} onClick={() => { setVoice(!voice); setVoiceState(!voice); if (voice) speechSynthesis.cancel(); }}>{t('Read changes aloud')}</button>
           : <p className="run-voice muted">{t('No voice on this phone')}</p>)}
-        {main && <button className="btn" type="button" data-testid={main.testid} disabled={busy} onClick={main.onClick}>{main.label}</button>}
+        {main && <button className="btn" type="button" data-testid={main.testid} disabled={busy || !valid} onClick={main.onClick}>{main.label}</button>}
         {second && <button className="btn alt" type="button" data-testid={second.testid} disabled={busy} onClick={second.onClick}>{second.label}</button>}
       </div>
     </article>

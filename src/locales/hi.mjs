@@ -1,6 +1,11 @@
 // Hindi translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "Enter a number from 0 to {value}.": "0 से {value} तक की संख्या डालें।",
+  "Report an empty shelf": "खाली शेल्फ की सूचना दें",
+  "Found since pickup (up to {count})": "पिकअप के बाद मिले (अधिकतम {count})",
+  "{count} not found at pickup": "लेते समय {count} नहीं मिले",
+  "Record items found separately from changes to the total.": "मिले हुए सामान और कुल संख्या में बदलाव अलग-अलग दर्ज करें।",
   "Confirm up to {count}. The driver takes the rest back.": "अधिकतम {count} की पुष्टि करें। बाकी चालक वापस ले जाएँगे।",
   "Bring the remaining items back to the collection point. Record the return when they arrive.": "बाकी सामान संग्रह केंद्र पर वापस लाएँ। पहुँचने पर वापसी दर्ज करें।",
   "Leave up to {keep} at {shelter}. Bring the other {back} back to {point}.": "{shelter} पर ज़्यादा से ज़्यादा {keep} दें। बाकी {back} वापस {point} ले आएँ।",

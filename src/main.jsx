@@ -540,7 +540,7 @@ function App() {
   },[workspace,modal,busy]);
   const workspaceTitle = t(pages.find((item) => item.id === page).title);
   const simple = simpleDrive(workspace);
-  const registryPerform = (type, pickup) => submit({ type, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
+  const registryPerform = (type, pickup, counted) => submit({ type, counted, targetId: pickup.id, proposalId:pickup.proposal?.id }, {
     'accept-plan':msg('Route approved.'), 'decline-plan':msg('Proposal withdrawn. Load stays with driver.'),
     release: msg('Pickup released. Stock is available again.'), collect: msg('Pickup marked as collected.'),
     reopen: msg('Pickup reopened. The items are still set aside for the shelter.'), 'free-items': msg('Items returned to available stock.'),

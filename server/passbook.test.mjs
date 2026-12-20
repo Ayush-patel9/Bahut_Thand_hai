@@ -236,3 +236,50 @@ test(`a page that already shows the newest version gets a short answer, and a st
   assert.equal((await privateRead(String(fresh))).statusCode, 403);
   assert.equal(JSON.parse((await privateRead(String(fresh), own.key)).body).unchanged, true);
 });
+
+test('18 counted out of 20 frees two needs but only an actual find restores stock', async () => {
+  const drive = await create('story');
+  const stockId = 'lot-blankets', requestId = 'need-seva', targetId = randomUUID();
+  assert.equal((await act(drive, { id: targetId, type: 'claim', stockId, requestId, quantity: 20, volunteer: 'Ravi', pickupBy: soon(30) })).statusCode, 200);
+  for (const counted of [-1, 1.5, '18', 21]) {
+    assert.equal((await act(drive, { type: 'collect', targetId, counted })).statusCode, 400);
+  }
+  const collect = { id: randomUUID(), type: 'collect', targetId, counted: 18, planVersion: 2 };
+  const receipt = await act(drive, collect);
+  assert.equal(receipt.statusCode, 200);
+  assert.equal((await act(drive, collect)).statusCode, 200);
+  const { workspace } = JSON.parse(receipt.body);
+  const lot = workspace.stock.find(s => s.id === stockId);
+  assert.deepEqual([lot.available, lot.notFound], [0, 2]);
+  assert.equal(workspace.requests.find(r => r.id === requestId).remaining, 2);
+  assert.deepEqual(lot.holders, { ['road:' + targetId]: 18, notfound: 2 });
+  assert.equal(workspace.matches.some(m => m.stockId === stockId), false);
+  const edit = { type: 'edit-stock', targetId: stockId, quantity: 20, planVersion: workspace.version };
+  assert.equal((await act(drive, { ...edit, quantity: 19 })).statusCode, 409);
+  assert.equal((await act(drive, { ...edit, found: 3 })).statusCode, 400);
+  assert.equal((await act(drive, { ...edit, found: 1, quantity: 21 })).statusCode, 400);
+  const result = await act(drive, { ...edit, found: 2 });
+  assert.equal(result.statusCode, 200);
+  const restored = JSON.parse(result.body).workspace.stock.find(s => s.id === stockId);
+  assert.deepEqual([restored.notFound, restored.available], [0, 2]);
+  const { ledger } = await passbook(drive);
+  assert.equal(ledger.lines.length, 4);
+  assert.equal(ledger.tally.ok, true);
+  assert.deepEqual(ledger.lines[2].moves.find(m => m.to === 'notfound'), { stockId, from: 'held:' + targetId, to: 'notfound', units: 2 });
+  assert.deepEqual(ledger.lines[3].moves, [{ stockId, from: 'notfound', to: 'shelf', units: 2 }]);
+});
+
+test('an empty shelf closes the run without charging the driver or promising the same stock again', async () => {
+  const drive = await create('story');
+  const stockId = 'lot-blankets', targetId = randomUUID();
+  const claim = { type:'claim', stockId, requestId:'need-seva', volunteer:'Priya', pickupBy: soon(30), quantity:20 };
+  await act(drive, { ...claim, id:targetId });
+  const result = await act(drive, { type:'collect', targetId, counted:0 });
+  assert.equal(result.statusCode, 200);
+  const { workspace } = JSON.parse(result.body);
+  assert.equal(workspace.pickups[0].status, 'released');
+  assert.equal(workspace.pickups[0].unaccounted, 0);
+  assert.deepEqual(workspace.stock.find(l => l.id === stockId).holders, { notfound:20 });
+  assert.equal((await act(drive, { ...claim, quantity:1 })).statusCode, 409);
+  assert.equal((await passbook(drive)).ledger.tally.ok, true);
+});

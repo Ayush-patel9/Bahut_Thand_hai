@@ -100,7 +100,8 @@ function CoordinatorTonight({ id, workspace, go, open, perform, refresh, busy, s
   const counted = lot && tally?.lots?.find((entry) => entry.stockId === lot.id);
   // The story has at most one unsplit blanket run. A drive with more (the 25-tap dare's drive, or claims made by hand)
   // is no longer the story, so the bar would only misread it.
-  const story = storyDrive(workspace) && !skipped && storyRuns(workspace).filter((p) => !p.revision).length <= 1;
+  const story = storyDrive(workspace) && !skipped &&
+    !workspace.pickups.some(p => p.claimedQuantity || p.returnExpected) && storyRuns(workspace).filter((p) => !p.revision).length <= 1;
   const ready = workspace.matches.length;
 
   const footer = (

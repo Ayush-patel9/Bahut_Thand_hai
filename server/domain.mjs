@@ -101,7 +101,8 @@ export function initialWorkspace(mode, now = new Date().toISOString()) {
 }
 
 function counts(workspace) {
-  const stockUsed = new Map();
+  // Missing at pickup stays charged to the lot until a physical recount.
+  const stockUsed = new Map(workspace.stock.map(lot => [lot.id, lot.notFound ?? 0]));
   const requestUsed = new Map();
   const delivered = new Map();
   for (const pickup of workspace.pickups) {
@@ -535,6 +536,12 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const amount = quantity(command.quantity, 0);
       if (isStock) {
         if (amount < used) throw new DomainError('Stock is committed or delivered.',409);
+        if (Object.hasOwn(command, 'found')) {
+          const found = quantity(command.found, 0);
+          if (found > (entry.notFound ?? 0)) throw new DomainError(`Enter a number from 0 to ${entry.notFound ?? 0}.`);
+          if (found && amount !== entry.quantity) throw new DomainError('Record items found separately from changes to the total.');
+          if (found) entry.notFound -= found;
+        }
         if (command.inspected === true) entry.inspected = true;
         setMapPoint(entry,command.mapPoint);
       } else {
@@ -689,8 +696,20 @@ export function applyCommand(workspace, command, now, extraIds = []) {
         pickup.eta = etaAt(now, travelMinutes(source,request));
         if (request.neededBy && pickup.eta > request.neededBy) throw new DomainError('Arrival would miss the deadline. Contact the shelter.',409);
         pickup.collectedAt = now;
+        if (Object.hasOwn(command, 'counted')) {
+          const counted = quantity(command.counted, 0);
+          if (counted > pickup.quantity) throw new DomainError(`Enter a number from 0 to ${pickup.quantity}.`);
+          if (command.planVersion !== undefined && command.planVersion !== workspace.version)
+            throw new DomainError('Workspace changed. Check quantities and try again.', 409);
+          const short = pickup.quantity - counted;
+          if (short) {
+            source.notFound = (source.notFound ?? 0) + short;
+            pickup.claimedQuantity = pickup.quantity;
+            pickup.quantity = counted;
+          }
+        }
       }
-      pickup.status = transition.to;
+      pickup.status = pickup.quantity === 0 ? 'released' : transition.to;
       pickup.updatedAt = now;
       message = `${pickup.volunteer} ${transition.verb} ${pickup.quantity} ${request.item.toLowerCase()} ${transition.prep} ${request.name}.`;
       break;

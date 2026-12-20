@@ -139,7 +139,12 @@ function fuzz(seed, target, { privateDrive, lateStart }) {
       const open = s.pickups.filter((p) => p.status === 'open');
       return open.length && { type: 'claim-reopened', targetId: pick(open).id, volunteer: 'Backup', actor: pick(actors), pickupBy: new Date(clock + 30 * 60000).toISOString() };
     },
-    collect: (s) => { const rows = s.pickups.filter((p) => p.status === 'claimed'); return rows.length && { type: 'collect', targetId: pick(rows).id }; },
+    collect: (s) => {
+      const rows = s.pickups.filter((p) => p.status === 'claimed');
+      if (!rows.length) return false;
+      const p = pick(rows);
+      return { type: 'collect', targetId: p.id, ...(roll() < 0.25 && { counted: int(0, p.quantity) }) };
+    },
     release: (s) => { const rows = s.pickups.filter((p) => p.status === 'claimed'); return rows.length && { type: 'release', targetId: pick(rows).id }; },
     reopen: (s) => { const rows = s.pickups.filter((p) => p.status === 'claimed' && p.pickupBy && p.pickupBy <= now()); return rows.length && { type: 'reopen', targetId: pick(rows).id }; },
     'free-items': (s) => { const rows = s.pickups.filter((p) => p.status === 'open'); return rows.length && { type: 'free-items', targetId: pick(rows).id }; },

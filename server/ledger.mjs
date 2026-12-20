@@ -19,7 +19,8 @@ export function accounts(workspace) {
   };
   for (const lot of workspace.stock) {
     if (!book.has(lot.id)) book.set(lot.id, new Map());
-    post(lot.id, 'shelf', lot.quantity);
+    post(lot.id, 'shelf', lot.quantity - (lot.notFound ?? 0));
+    post(lot.id, 'notfound', lot.notFound ?? 0);
   }
   for (const p of workspace.pickups) {
     const returned = p.returned ?? 0;

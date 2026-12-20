@@ -320,6 +320,7 @@ function RecordRow({ editable, manage, entry, type, onEdit, onArchive }) {
       <div className="record-quantity">
         <strong>{type === 'stock' ? t('{count} available', { count: entry.available }) : t('{count} to assign', { count: entry.remaining })}</strong>
         <span>{type === 'stock' ? t('{count} received', { count: entry.quantity }) : t('{delivered} delivered · {reserved} reserved · {quantity} requested', { delivered: entry.delivered, reserved: entry.reserved, quantity: entry.quantity })}</span>
+        {entry.notFound > 0 && <span>{t('{count} not found at pickup', { count: entry.notFound })}</span>}
         {type === 'requests' && <RequestNotes entry={entry} />}
       </div>
       {editable && !entry.archived && <Button icon={Pencil} aria-label={t('Edit {item} for {name}', { item: t(entry.item).toLowerCase(), name: entry.name })} onClick={onEdit}>{t("Edit")}</Button>}
@@ -329,6 +330,9 @@ function RecordRow({ editable, manage, entry, type, onEdit, onArchive }) {
 }
 
 function PickupRow({ member,group, entry, source, request, busy, perform, open, isDemo, asksDriver }) {
+  const [count, setCount] = useState(null);
+  const value = count?.promised === entry.quantity ? count.value : String(entry.quantity);
+  const counted = value === '' ? NaN : Number(value);
   const status = pickupStatus(entry);
   const manage=isDemo || member.role==='coordinator';
   const driver=isDemo || (member.role==='volunteer' && member.actor===entry.owner);
@@ -368,7 +372,14 @@ function PickupRow({ member,group, entry, source, request, busy, perform, open, 
           {entry.missed
             ? <Button variant="primary" disabled={busy} onClick={() => perform('reopen', entry)}>{t("Reopen pickup")}</Button>
             : <Button variant="quiet" disabled={busy} onClick={() => perform('release', entry)}>{t("Release")}</Button>}
-          {driver && <Button icon={Truck} disabled={busy} onClick={() => perform('collect', entry)}>{t("Mark collected")}</Button>}
+          {driver && <>
+            <label className="pickup-count">{t('How many did you count?')}
+              <input type="number" inputMode="numeric" min="0" max={entry.quantity} value={value}
+                onChange={event => setCount({ promised: entry.quantity, value: event.target.value })} />
+            </label>
+            <Button icon={Truck} disabled={busy || !Number.isInteger(counted) || counted < 0 || counted > entry.quantity}
+              onClick={() => perform('collect', entry, counted)}>{t("Mark collected")}</Button>
+          </>}
         </>}
         {entry.status === 'open' && <>
           <Button variant="quiet" disabled={busy} onClick={() => perform('free-items', entry)}>{t("Return items to stock")}</Button>

@@ -40,7 +40,7 @@ export function StoryBar({ workspace, perform, refresh, tallyNow, onSkip, startO
 
   const actions = {
     1: async () => {
-      const pickupBy = new Date(Date.now() + 30 * 60000).toISOString();
+      const pickupBy = new Date(Date.parse(workspace.checkedAt) + 30 * 60000).toISOString();
       const claims = await Promise.allSettled(NAMES.map((volunteer) => send(`claim-${volunteer}`,
         { type: 'claim', stockId: STORY_LOT, requestId: FIRST, quantity: workspace.stock.find((l) => l.id === STORY_LOT).quantity, volunteer, pickupBy })));
       const state = await latest();

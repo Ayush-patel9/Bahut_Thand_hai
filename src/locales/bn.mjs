@@ -1,6 +1,11 @@
 // Bengali translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "Enter a number from 0 to {value}.": "০ থেকে {value} এর মধ্যে সংখ্যা দিন।",
+  "Report an empty shelf": "খালি তাকের খবর দিন",
+  "Found since pickup (up to {count})": "সংগ্রহের পর খুঁজে পাওয়া গেছে (সর্বোচ্চ {count})",
+  "{count} not found at pickup": "সংগ্রহের সময় {count}টি পাওয়া যায়নি",
+  "Record items found separately from changes to the total.": "খুঁজে পাওয়া জিনিস আর মোট সংখ্যার পরিবর্তন আলাদা করে লিখুন।",
   "Confirm up to {count}. The driver takes the rest back.": "সর্বোচ্চ {count} নিশ্চিত করুন। চালক বাকিটা ফিরিয়ে নিয়ে যাবেন।",
   "Bring the remaining items back to the collection point. Record the return when they arrive.": "বাকি জিনিস সংগ্রহ কেন্দ্রে ফিরিয়ে আনুন। পৌঁছালে ফেরত নথিভুক্ত করুন।",
   "Leave up to {keep} at {shelter}. Bring the other {back} back to {point}.": "{shelter} এ সর্বোচ্চ {keep} দিন। বাকি {back} ফিরিয়ে আনুন {point} এ।",

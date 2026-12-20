@@ -29,6 +29,7 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
         event.preventDefault();
         const form = event.currentTarget;
         const values = Object.fromEntries(new FormData(form));
+        if (values.found) values.found = Number(values.found);
         if (!values.shelterId) delete values.shelterId;
         if (!isStock) {
           const input = form.elements.neededBy;
@@ -76,6 +77,9 @@ export function EntryDialog({ workspace,open,modal, onClose, submit, busy, error
           </Select></label>}
         </div>
         {!entry && (workspace.catalog?.sized ?? ['Jackets']).includes(item) && <label>{t("Required size")}<Select name="size" required defaultValue=""><option value="" disabled>{t("Select size")}</option>{(workspace.catalog?.sizes ?? SIZES).map(size=><option key={size} value={size}>{t(size)}</option>)}</Select></label>}
+        {isStock && entry?.notFound > 0 && <label>{t('Found since pickup (up to {count})', { count: entry.notFound })}
+          <input type="number" name="found" min={0} max={entry.notFound} required defaultValue={0} />
+        </label>}
         {isStock && <label className="confirm"><input type="checkbox" required/>{t("I inspected this lot and counted only clean, usable items.")}</label>}
         {!isStock && <label>{t("Needed by (optional)")}
           <input name="neededBy" onChange={()=>setScheduleChanged(true)} type="datetime-local" defaultValue={savedDeadline} aria-describedby="deadline-hint" onInput={(event) => event.currentTarget.setCustomValidity('')} />

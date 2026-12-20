@@ -24,7 +24,7 @@ export function Storm() {
       const drive = await created.json();
       if (!created.ok) throw new Error(drive.error ?? t('WarmRoute could not connect. Try again in a moment.'));
       const logged = drive.workspace.stock.find((lot) => lot.id === 'lot-blankets').quantity;
-      const pickupBy = new Date(Date.now() + 30 * 60000).toISOString();
+      const pickupBy = new Date(Date.parse(drive.workspace.checkedAt) + 30 * 60000).toISOString();
       const first = performance.now();
       const answers = await Promise.all(claimsFor('lot-blankets', 'need-seva', pickupBy).map((claim, i) => tap(drive.id, claim)
         .then((answer) => { setMarks((old) => old.map((mark, index) => (index === i ? answer : mark))); return answer; })));

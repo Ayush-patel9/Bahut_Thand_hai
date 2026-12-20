@@ -26,6 +26,7 @@ export function sentence(move, line, first) {
     case 'road>missing': return t('{count} short at {shelter}', { count, shelter: where(move.from) });
     case 'missing>shelter': return t('{shelter} confirmed {count} more', { shelter: where(move.to), count });
     case 'missing>shelf':
+    case 'notfound>shelf':
     case 'back>shelf': return t('Back on the shelf at {point}', { point });
     case 'missing>lost':
     case 'back>lost': return t('Written off');
@@ -46,6 +47,7 @@ export function holderName(account, labels, point) {
     case 'back': return t('coming back with {name}', { name: label.volunteer || t('a volunteer') });
     case 'shelter': return label.shelter || t('the shelter');
     case 'missing': return t('short, reason not yet given');
+    case 'notfound': return t('Not found at pickup');
     case 'lost': return t('damaged or lost');
     case 'outside': return t('outside the drive');
     default: return account;

@@ -85,6 +85,30 @@ try {
   await visit(page, card);
   await page.getByText(/Bring the remaining items back/).waitFor();
   assert.equal((await readPassbook(site, id)).tally.ok, true);
+  const second = await openStory(page, site);
+  // A bad device clock must not put the first pickup in the past.
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() - 3600000; });
+  await next(page);
+  const winner = (await readDrive(site, second)).pickups.find(p => p.stockId === 'lot-blankets');
+  await visit(page, site + '/#workspace=' + second + '&run=' + winner.id);
+  const count = page.getByTestId('pickup-count');
+  assert.equal(await count.inputValue(), '20');
+  await count.fill('21');
+  assert.ok(await page.getByTestId('run-main').isDisabled());
+  await count.fill('18');
+  await inspect(page, 'pickup-count');
+  await page.getByTestId('run-main').click();
+  await page.locator('[data-state=road]').waitFor();
+  await page.getByRole('button', { name: 'Stock', exact: true }).first().click();
+  await page.getByText('2 not found at pickup').waitFor();
+  await page.getByRole('button', { name: /Edit blankets for Hostel Gate/ }).click();
+  await page.getByLabel(/Found since pickup/).fill('2');
+  await page.locator('dialog').getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.locator('dialog').waitFor({ state: 'hidden' });
+  const lot = (await readDrive(site, second)).stock.find(l => l.id === 'lot-blankets');
+  assert.equal(lot.available, 2);
+  assert.equal((await readPassbook(site, second)).tally.ok, true);
   assert.deepEqual(errors, []);
   console.log('PASS story, navigation, dare, return instructions, layout and axe in three languages at three widths');
 } finally { await browser.close(); }
