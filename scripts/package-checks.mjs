@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
@@ -11,6 +12,7 @@ try {
   await createWorkspaceTable();
   // The SAM build by default; WARMROUTE_PACKAGE_DIR=.deploy/lambda checks the packaged folder where SAM is not installed.
   const folder = resolve(process.env.WARMROUTE_PACKAGE_DIR || '.aws-sam/build/WarmRouteFunction');
+  const expectedCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
   process.chdir(folder);
   const { handler } = await import(pathToFileURL(join(folder, 'server/lambda.mjs')).href);
   const call = (rawPath, body) =>
@@ -19,6 +21,7 @@ try {
       requestContext: { http: { method: body ? 'POST' : 'GET' } },
       ...(body && { body: Buffer.from(JSON.stringify(body)).toString('base64'), isBase64Encoded: true }),
     });
+  assert.equal(JSON.parse((await call('/api/health')).body).commit, expectedCommit);
   const html = await call('/');
   assert.equal(html.isBase64Encoded, true);
   const page = Buffer.from(html.body, 'base64').toString();
@@ -38,6 +41,7 @@ try {
   assert.equal((await call('/api/workspaces', { mode: 'empty' })).statusCode, 403);
   const created = await call('/api/workspaces', { mode: 'demo' });
   assert.equal(created.statusCode, 201);
+  assert.equal(JSON.parse(created.body).workspace.commit, expectedCommit);
   assert.equal(JSON.parse(created.body).workspace.allowBlank, false);
   assert.equal(created.headers['cache-control'], 'no-store');
   const path = '/api/workspaces/' + JSON.parse(created.body).id;

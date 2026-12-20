@@ -1,3 +1,4 @@
+import { commit } from './build-info.mjs';
 import {expired} from './sweep.mjs';
 import {passkey} from './passkeys.mjs';
 import { clearEnded, readLocations, shareLocation } from './tracking.mjs';
@@ -43,9 +44,9 @@ export function requiresJson(method, contentType) {
 
 export async function api({ method, path, query, body = '', authorization, origin, expected }, store) {
   const allowBlank = process.env.WARMROUTE_DEMO_ONLY !== 'true';
-  const view = (state,member) => ({...present(state,store.mode,member),allowBlank});
+  const view = (state,member) => ({...present(state,store.mode,member),allowBlank,commit});
   try {
-    if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode });
+    if (method === 'GET' && path === '/api/health') return json(200, { storage: store.mode, commit });
     if (method === 'POST' && path === '/api/workspaces') {
       const { mode } = parseBody(body);
       // story and own are demo drives (anyone with the link, expiring), so the public stack may create them too.

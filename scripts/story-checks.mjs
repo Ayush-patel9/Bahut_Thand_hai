@@ -14,11 +14,17 @@ import assert from 'node:assert/strict';
 import { storyStep } from '../src/story.mjs';
 import { expectedFacts, next, openStory, ownDrive, playStory, readDrive, readPassbook, rowTiles, stepOf, storyText, tilesOf, totalOf, visit, waitStep } from './story-scenario.mjs';
 
-if (!existsSync('dist/index.html')) throw new Error('Build the app first: npm run build');
+const flag = process.argv.indexOf('--url');
+const target = flag < 0 ? null : new URL(process.argv[flag + 1]);
+if (target && (target.pathname !== '/' || target.hash || target.search || target.username || target.password ||
+    !(target.protocol === 'https:' || (target.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(target.hostname))))) {
+  throw new Error('Use an HTTPS site root or a loopback server.');
+}
+if (!target && !existsSync('dist/index.html')) throw new Error('Build the app first: npm run build');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const axePath = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const data = await mkdtemp(join(tmpdir(), 'warmroute-story-'));
-const server = spawn(process.execPath, ['server/http.mjs'], {
+const data = target ? null : await mkdtemp(join(tmpdir(), 'warmroute-story-'));
+const server = target ? null : spawn(process.execPath, ['server/http.mjs'], {
   env: { ...process.env, WARMROUTE_TABLE: '', DYNAMODB_ENDPOINT: '', WARMROUTE_STORAGE: 'file', WARMROUTE_DATA_DIR: data, WARMROUTE_SWEEP_MS: '0', PORT: '0' },
   stdio: ['ignore', 'pipe', 'inherit'],
 });
@@ -85,8 +91,11 @@ async function checkStep(page, id, label) {
 }
 
 try {
-  const [line] = await once(server.stdout, 'data');
-  site = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  if (target) site = target.origin;
+  else {
+    const [line] = await once(server.stdout, 'data');
+    site = String(line).match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  }
 
   // 1. The story at two widths, checked after every step.
   for (const width of [1280, 390]) {
@@ -99,7 +108,9 @@ try {
     await checkStep(page, id, `${width}px start`);
     // A ready load can be sent to a WhatsApp group: what, where from, and the drive's clean link.
     const share = decodeURIComponent((await page.locator('.ready a[href^="https://wa.me/?text="]').first().getAttribute('href')).slice('https://wa.me/?text='.length));
-    assert.match(share, /^20 blankets for Seva Community Home, Saket, needed by .+\. Pick up at Hostel Gate, Lajpat Nagar\. First to tap gets them: http:\/\/127\.0\.0\.1:\d+\/#workspace=/, share);
+    const prefix = share.match(/^20 blankets for Seva Community Home, Saket, needed by .+?\. Pick up at Hostel Gate, Lajpat Nagar\. First to tap gets them: /)?.[0];
+    assert.ok(prefix, 'ready load has the correct WhatsApp text');
+    assert.equal(share.slice(prefix.length), `${site}/#workspace=${id}`);
     assert.doesNotMatch(share, /key=/);
     let presses = 0;
     await axe(page, `Tonight ${width}px`);
@@ -305,7 +316,9 @@ try {
   console.log('PASS check:story');
 } finally {
   await browser.close();
-  server.kill();
-  await once(server, 'exit').catch(() => {});
-  await rm(data, { recursive: true, force: true });
+  if (server) {
+    server.kill();
+    await once(server, 'exit').catch(() => {});
+    await rm(data, { recursive: true, force: true });
+  }
 }

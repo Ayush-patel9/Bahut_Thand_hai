@@ -536,3 +536,5 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
   .top-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 }
 .shortages .button { white-space: normal; max-width: 100%; height: auto; text-align: center; }
+
+.release-info { margin: 1.5rem auto; text-align: center; color: #465c62; font-size: .875rem; }

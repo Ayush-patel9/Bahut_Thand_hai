@@ -57,7 +57,12 @@ try {
   // Storage, and the public stack's rule on drives.
   const health = await call('/api/health');
   report.checks.storage = health.data.storage;
-  if (!local) assert.match(health.data.storage, /DynamoDB/, 'the deployed stack uses Amazon DynamoDB');
+  assert.equal(health.status, 200);
+  if (!local) {
+    assert.equal(health.data.storage, 'Amazon DynamoDB');
+    assert.equal(health.data.commit, report.code, 'deployed commit must match HEAD');
+    report.checks.commit = health.data.commit;
+  }
   assert.equal((await call('/api/workspaces', { mode: 'empty' })).status, 403, 'a blank private drive is refused');
   await createDrive('own');
   report.checks.drives = { ownCreated: true, blankPrivateRefused: true };
@@ -94,6 +99,8 @@ try {
   assert.ok(report.checks.taps.accepted <= 20, 'never more than 20 promised');
   assert.equal(report.checks.taps.accepted + report.checks.taps.refused + report.checks.taps.unsent, 25);
   assert.equal(stormBook.tally.ok, true);
+  assert.deepEqual([report.checks.taps.accepted, report.checks.taps.refused, report.checks.taps.unsent, counted.counted], [20, 5, 0, 20]);
+  assert.equal(Object.keys(counted.holders).filter((key) => key.startsWith('held:')).length, 20);
 
   // 50 sequential reads and 20 claims, warm.
   const timing = await createDrive('demo');
@@ -130,6 +137,7 @@ try {
   const tab = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   tab.setDefaultTimeout(20000);
   const id = await openStory(tab, site);
+  if (!local) assert.equal(await tab.locator('.release-info').innerText(), 'Amazon DynamoDB · ' + report.code);
   await playStory(tab);
   const before = await readDrive(site, id);
   await tab.reload();
@@ -138,9 +146,15 @@ try {
   const after = await readDrive(site, id);
   assert.equal(after.version, before.version, 'a reload changes nothing');
   const book = await readPassbook(site, id);
-  report.checks.story = { finished: true, tallyOk: book.tally.ok, lines: book.lines.length, reloadKeptVersion: true };
+  assert.equal(book.tally.ok, true);
+  assert.equal(book.lines.length, after.version);
+  const receipts = after.pickups.filter(p => p.stockId === 'lot-blankets' && p.status === 'delivered')
+    .map(({ requestId, received, writtenOff }) => [requestId, received, writtenOff ?? 0]).sort();
+  assert.deepEqual(receipts, [['need-asha', 7, 1], ['need-seva', 12, 0]]);
+  report.checks.story = { receipts, finished: true, tallyOk: book.tally.ok, lines: book.lines.length, reloadKeptVersion: true };
   report.checks.throttled = throttled;
   await mkdir('docs/evidence', { recursive: true });
+  assert.doesNotMatch(JSON.stringify(report), /arn:aws:|\d{12}|#workspace=|\/workspaces\//);
   await writeFile(out, JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report.checks, null, 2));
   console.log(`PASS live checks; wrote ${out}`);

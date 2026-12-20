@@ -608,6 +608,7 @@ function App() {
           {workspace && page === 'activity' && <Activity workspace={workspace} />}
           {workspace && page === 'people' && workspace.directory?.volunteers && <People workspace={workspace} open={open} busy={busy} send={submit} />}
           {workspace && page === 'notifications' && centre.available && <Notifications centre={centre} go={go} />}
+          {workspace?.commit && <footer className="release-info">{t(workspace.storage)} · <code>{workspace.commit}</code></footer>}
         </main>
       </div>
       {session && modal && (modal.kind === 'stock' || modal.kind === 'request') && <EntryDialog workspace={workspace} open={open} modal={modal} onClose={close} submit={submit} busy={busy} error={dialogError} />}
