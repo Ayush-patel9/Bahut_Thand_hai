@@ -545,7 +545,7 @@ function App() {
     release: msg('Pickup released. Stock is available again.'), collect: msg('Pickup marked as collected.'),
     reopen: msg('Pickup reopened. The items are still set aside for the shelter.'), 'free-items': msg('Items returned to available stock.'),
   }[type], false);
-  const registry = (type) => <Registry focus={focus} key={type+JSON.stringify(focus)} type={type} workspace={workspace} go={go} open={open} busy={busy}
+  const registry = (type) => <Registry runs={page === 'runs'} focus={focus} key={type+JSON.stringify(focus)} type={type} workspace={workspace} go={go} open={open} busy={busy}
     perform={registryPerform} exportPickups={() => exportCsv(workspace)} />;
   return (
     <>

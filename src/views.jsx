@@ -216,7 +216,7 @@ const compareBy = {
   quantity: (a, b) => b.quantity - a.quantity, available: (a, b) => b.available - a.available, remaining: (a, b) => b.remaining - a.remaining,
 };
 
-export function Registry({ focus,workspace, type, open, go, busy, perform, exportPickups }) {
+export function Registry({ runs, focus,workspace, type, open, go, busy, perform, exportPickups }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All statuses');
   const [sort, setSort] = useState('recent');
@@ -224,7 +224,7 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
   const [priorityFilter, setPriorityFilter] = useState('All priorities');
   const [status, setStatus] = useState('active');
   const records = type !== 'pickups';
-  const info = registry[type];
+  const info = runs ? { ...registry.pickups, title: msg('Runs'), empty: msg('No runs yet') } : registry[type];
   const member=workspace.member;
   const manage=['coordinator','demo'].includes(member.role);
   const stockById = new Map(workspace.stock.map((entry) => [entry.id, entry]));
@@ -302,8 +302,8 @@ export function Registry({ focus,workspace, type, open, go, busy, perform, expor
                   onArchive={() => open({ kind: 'archive', entry, recordKind: type === 'stock' ? 'stock' : 'request', restoring: entry.archived })} />)}
           </ul>
         ) : <Empty title={focus?t('No matching pickups'):narrowed ? t('No matching entries') : t(info.empty)}
-          description={focus?t('Return to Overview to see current needs.'):narrowed ? t('Try another search or filter.') : type === 'pickups' ? t('Claim a match to schedule your first pickup.') : t(info.description)}
-          action={type === 'pickups' && !workspace.pickups.length ? <Button onClick={() => go('overview')} trailing={ArrowRight}>{t("See matches")}</Button> : null} />}
+          description={focus?t('Return to Overview to see current needs.'):narrowed ? t('Try another search or filter.') : runs ? t('Take a load from Tonight to start a run.') : type === 'pickups' ? t('Claim a match to schedule your first pickup.') : t(info.description)}
+          action={type === 'pickups' && !workspace.pickups.length ? <Button onClick={() => go(runs ? 'tonight' : 'overview')} trailing={ArrowRight}>{runs ? t('See tonight') : t("See matches")}</Button> : null} />}
       </section>
       {records && manage && <ImportHistory workspace={workspace} kind={type} />}
     </>

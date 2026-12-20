@@ -119,7 +119,7 @@ try {
     })(view.workspace);
     drive.names = [...strings].filter((text) => !/^(Blankets|Jackets|Sweaters|Winter kits|Urgent|High|Normal|demo|coordinator|volunteer|shelter|empty|pending|accepted|received|cancelled|delivered|claimed|open|in_transit|Usable|Damaged|Other)$/i.test(text)).sort((a, b) => b.length - a.length);
   }
-  for (const width of [1280, 360]) {
+  for (const width of [1280, 820, 390, 360]) {
     for (const { code, name } of LANGUAGES) {
       for (const drive of drives) {
         setLanguage(code, { save: false });
@@ -175,7 +175,7 @@ try {
       }
     }
   }
-  console.log(`axe-core + layout scans finished for ${LANGUAGES.length} languages at 1280 and 360 px`);
+  console.log(`axe-core + layout scans finished for ${LANGUAGES.length} languages at 1280, 820, 390 and 360 px`);
 
   // Keyboard only: skip link, a dialog (focus moves in, stays in, Escape returns it), and the map data.
   for (const { code, name } of LANGUAGES) {

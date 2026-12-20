@@ -643,6 +643,7 @@ export function applyCommand(workspace, command, now, extraIds = []) {
       const used = metrics.requestUsed.get(request.id);
       if (received > 0 && used - pickup.quantity + received > request.quantity)
         throw new DomainError('Request reduced. Resolve the excess before delivery.',409);
+      if (used > request.quantity) pickup.returnExpected = true;
       pickup.status = 'delivered';
       pickup.receipt = {id:command.id, condition:choice(command.condition || 'Usable',['Usable','Damaged','Wrong size','Other'],'Condition'), at:now, deadline:request.neededBy ?? null,
         accepted:received, rejected:pickup.quantity-received, verified:command.role === 'shelter'};

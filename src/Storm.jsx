@@ -43,14 +43,14 @@ export function Storm() {
   return (
     <section className="storm" aria-labelledby="storm-title" data-testid="storm">
       <h3 id="storm-title">{t('25 taps for 20 blankets')}</h3>
-      <p className="muted">{t('These are 25 simulated volunteers sent by this browser, not people. Each asks for one blanket.')}</p>
+      <p className="muted">{t('Simulate 25 volunteers tapping together. Each asks for one blanket.')}</p>
       <ol className="storm-marks" aria-hidden="true">{marks.map((mark, i) => <li key={i} data-mark={mark}>{mark === 'yes' ? '✓' : mark === 'no' ? '✕' : mark === 'unsent' ? '?' : ''}</li>)}</ol>
       {result && <div role="status" data-testid="storm-result">
         <p><strong>{t('{taps} taps for {logged} blankets, sent at the same moment. {accepted} got one. {refused} were told none were left.', { taps: TAPS, logged: result.logged, accepted: result.accepted, refused: result.refused })}</strong></p>
         {result.unsent > 0 && <p>{t('{count} could not be sent and were not counted as refused.', { count: result.unsent })}</p>}
         <p>{result.ok ? t('{counted} of {logged} accounted for, each promised to a different volunteer ({promised}). Answered in {ms} ms.', { counted: result.counted, logged: result.logged, promised: result.promised, ms: result.ms })
           : t('The passbook and the count disagree. No stamp until it is fixed.')}</p>
-        <a className="text-link" href={`/#workspace=${result.id}`} target="_blank" rel="noopener noreferrer">{t('Open that drive')}</a>
+        <a className="text-link" href={`/#workspace=${result.id}`}>{t('Open that drive')}</a>
       </div>}
       <ErrorMessage message={error} />
       <button className="btn" type="button" data-testid="storm-go" disabled={running} onClick={go}>{running ? t('Sending…') : result ? t('Send them again') : t('Send 25 taps now')}</button>

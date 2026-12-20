@@ -538,3 +538,8 @@ dialog::backdrop { background: #2c1c4263; backdrop-filter: blur(2px); }
 .shortages .button { white-space: normal; max-width: 100%; height: auto; text-align: center; }
 
 .release-info { margin: 1.5rem auto; text-align: center; color: #465c62; font-size: .875rem; }
+
+@media (max-width: 560px) {
+  .records-toolbar .search { flex: 1 0 100%; }
+  .records-toolbar .search input { width: 100%; font-size: 16px; }
+}

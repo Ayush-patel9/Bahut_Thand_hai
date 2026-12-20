@@ -1,5 +1,6 @@
 import {generateRegistrationOptions, generateAuthenticationOptions,
   verifyRegistrationResponse, verifyAuthenticationResponse} from '@simplewebauthn/server';
+import {isDeepStrictEqual} from 'node:util';
 import {randomUUID} from 'node:crypto';
 import {identify, digest} from './access.mjs';
 import {DomainError} from './domain.mjs';
@@ -33,6 +34,7 @@ export async function passkey(store,id,authorization,origin,expected,body) {
   const account=state.access.find(a=>register ? a.actor===member.actor :
     a.credential && a.credential.id===body.response.id);
   if(!account || account.disabled) throw new DomainError('Passkey is not available for this drive member.',403);
+  let verifiedCredential;
   const checks={response:body.response,expectedChallenge:row.challenge,expectedOrigin:expected,
     expectedRPID:rpID,requireUserVerification:true};
   try {
@@ -40,19 +42,36 @@ export async function passkey(store,id,authorization,origin,expected,body) {
       const {verified,registrationInfo}=await verifyRegistrationResponse(checks);
       if(!verified) throw Error();
       const {id,publicKey,counter}=registrationInfo.credential;
-      account.credential={id,publicKey:Buffer.from(publicKey).toString('base64url'),counter};
+      verifiedCredential={id,publicKey:Buffer.from(publicKey).toString('base64url'),counter};
     } else {
       const credential={...account.credential,publicKey:Buffer.from(account.credential.publicKey,'base64url')};
       const result=await verifyAuthenticationResponse({...checks,credential});
       if(!result.verified) throw Error();
-      account.credential.counter=result.authenticationInfo.newCounter;
+      verifiedCredential = { ...account.credential, counter: result.authenticationInfo.newCounter };
     }
   } catch {throw new DomainError('Passkey verification failed.',403);}
-  const key=randomUUID();
-  account.hash=digest(key);
-  account.until=Date.now()+12*3600000;
-  const before={...state,version:state.version};
-  state.version++;
-  if(!await commitWorkspace(store,{id,before,after:state,action:{type:'passkey-sign-in'},actor:{role:'system'}})) throw new DomainError('Drive updated. Retry sign-in.',409);
-  return {key};
+  return saveVerifiedMember(store, id, state, account, verifiedCredential, row.until, register ? authorization : null);
+}
+
+// The challenge has already been consumed exactly once. Only replay the conditional
+// save, and only across changes that left this membership and credential untouched.
+export async function saveVerifiedMember(store, id, state, original, credential, until, authorization) {
+  const key = randomUUID();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const account = state?.access?.find(a => a.actor === original.actor);
+    if (!account || account.disabled || !isDeepStrictEqual(account, original) || until <= Date.now()) {
+      throw new DomainError('Start a fresh passkey check.', 409);
+    }
+    if (authorization) identify(state, authorization);
+    const after = structuredClone(state);
+    Object.assign(after.access.find(a => a.actor === original.actor), {
+      credential, hash: digest(key), until: Date.now() + 12 * 3600000,
+    });
+    after.version++;
+    if (await commitWorkspace(store, { id, before: state, after, action: { type: 'passkey-sign-in' }, actor: { role: 'system' } })) {
+      return { key };
+    }
+    if (attempt < 4) state = await store.get(id);
+  }
+  throw new DomainError('Drive updated. Retry sign-in.', 409);
 }

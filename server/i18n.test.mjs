@@ -121,3 +121,14 @@ test('alerts are translated, including the item count and the India time inside 
   assert.match(tm('Asha collected 3 mystery boxes for Seva.', 'hi'), /3 mystery boxes/);
   assert.equal(tm('Failed to fetch', 'bn'), 'সংযোগ করা যায়নি। আপনার নেটওয়ার্ক দেখুন।');
 });
+
+test('Hindi and Bengali clocks distinguish midnight from noon without Latin day periods', () => {
+  try {
+    for (const [language, midnight, noon] of [['hi', '00:05','12:05'], ['bn','০০:০৫','১২:০৫']]) {
+      setLanguage(language, { save: false });
+      const opts = { timeStyle: 'short', timeZone: 'Asia/Kolkata' };
+      assert.equal(dateTime('2026-12-19T18:35:00Z', opts), midnight);
+      assert.equal(dateTime('2026-12-20T06:35:00Z', opts), noon);
+    }
+  } finally { setLanguage('en', { save: false }); }
+});

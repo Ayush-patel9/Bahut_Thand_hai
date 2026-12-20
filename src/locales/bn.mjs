@@ -1,6 +1,13 @@
 // Bengali translations, keyed by the English sentence used in the code.
 // Keep every {placeholder} from the English sentence. server/i18n.test.mjs enforces coverage and placeholders.
 export default {
+  "Confirm up to {count}. The driver takes the rest back.": "সর্বোচ্চ {count} নিশ্চিত করুন। চালক বাকিটা ফিরিয়ে নিয়ে যাবেন।",
+  "Bring the remaining items back to the collection point. Record the return when they arrive.": "বাকি জিনিস সংগ্রহ কেন্দ্রে ফিরিয়ে আনুন। পৌঁছালে ফেরত নথিভুক্ত করুন।",
+  "Leave up to {keep} at {shelter}. Bring the other {back} back to {point}.": "{shelter} এ সর্বোচ্চ {keep} দিন। বাকি {back} ফিরিয়ে আনুন {point} এ।",
+  "Take a load from Tonight to start a run.": "যাত্রা শুরু করতে আজ রাত থেকে একটি চালান নিন।",
+  "No runs yet": "এখনও কোনও যাত্রা নেই",
+  "Simulate 25 volunteers tapping together. Each asks for one blanket.": "ধরে নিন ২৫ জন স্বেচ্ছাসেবক একসঙ্গে চাপছেন। সবাই একটি করে কম্বল চাইছেন।",
+  "Try a change, then tap Tally now to check every blanket against the passbook.": "কিছু বদলে দেখুন। তারপর এখনই হিসাব মেলান চেপে পাসবইয়ে প্রতিটি কম্বলের হিসাব দেখুন।",
   "(assumed)": "(অনুমিত)",
   "(optional)": "(ঐচ্ছিক)",
   "(required)": "(আবশ্যক)",
@@ -343,7 +350,6 @@ export default {
   "Estimated to miss the shelter deadline": "আশ্রয়ের সময়সীমা পেরিয়ে যাওয়ার আশঙ্কা",
   "Estimates": "অনুমান",
   "Every change to the drive writes one line, in the same save as the change. Adding the lines up from the first one must give what the drive says now.": "অভিযানের প্রতিটি পরিবর্তন সেই একই সংরক্ষণে একটি লাইন লেখে। প্রথম লাইন থেকে যোগ করলে অভিযান এখন যা বলছে ঠিক তাই আসতে হবে।",
-  "Every one of these uses the real API. Then press Tally now: the passbook is added up from its first line and compared with the drive.": "এগুলোর প্রতিটি আসল API ব্যবহার করে। তারপর এখনই হিসাব মেলান চাপুন: পাসবই প্রথম লাইন থেকে যোগ করে অভিযানের সঙ্গে মেলানো হয়।",
   "Every open request is covered.": "প্রতিটি খোলা অনুরোধ পূরণ হয়েছে।",
   "Every unreceived item on this pickup is already reported or accounted for.": "এই পিকআপের প্রতিটি না-পৌঁছানো আইটেম ইতিমধ্যে রিপোর্ট বা হিসাব করা হয়েছে।",
   "Excel template": "Excel টেমপ্লেট",
@@ -1074,7 +1080,6 @@ export default {
   "The total includes items that are already reserved or delivered.": "মোটের মধ্যে ইতিমধ্যে সংরক্ষিত বা ডেলিভারি হওয়া আইটেমও আছে।",
   "The weather forecast is unavailable. Choose a fixed scenario instead.": "আবহাওয়ার পূর্বাভাস পাওয়া যাচ্ছে না। বদলে একটি নির্দিষ্ট পরিস্থিতি বেছে নিন।",
   "There are no valid rows to import.": "আমদানির জন্য কোনো বৈধ সারি নেই।",
-  "These are 25 simulated volunteers sent by this browser, not people. Each asks for one blanket.": "এরা এই ব্রাউজার থেকে পাঠানো ২৫ জন কৃত্রিম স্বেচ্ছাসেবক, মানুষ নয়। প্রত্যেকে একটি করে কম্বল চায়।",
   "These figures describe sample records, not field impact.": "এই সংখ্যাগুলি নমুনা রেকর্ডের, মাঠ পর্যায়ের প্রভাবের নয়।",
   "They’ve counted": "ওঁরা গুনে নিয়েছেন",
   "This browser cannot receive push messages. Alerts still appear here.": "এই ব্রাউজার পুশ বার্তা পেতে পারে না। অ্যালার্ট তবুও এখানে দেখা যায়।",

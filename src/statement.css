@@ -185,3 +185,8 @@ html:lang(bn) { font-family: 'Anek Latin Variable', 'Anek Bangla Variable', 'Ane
 .run-voice { justify-self: center; order: 4; background: none; border: 0; font: inherit; font-weight: 600; color: var(--muted); padding: 6px 10px; }
 .run-voice[aria-pressed="true"]::before { content: "🔊 "; }
 .run-voice[aria-pressed="false"]::before { content: "🔇 "; }
+
+@media (min-width: 641px) and (max-width: 1000px) {
+  .story { grid-template-columns: auto minmax(0, 1fr); }
+  .story-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}

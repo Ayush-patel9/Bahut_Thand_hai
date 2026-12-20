@@ -103,6 +103,11 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
     case 'road': {
       const moving = legs.filter((p) => p.status === 'in_transit');
       const stop = moving.find((p) => p.id === handing) ?? null;
+      const excess = moving.find(p => p.surplus > 0);
+      const guidance = excess && t('Leave up to {keep} at {shelter}. Bring the other {back} back to {point}.', {
+        keep: excess.quantity - excess.surplus, shelter: shelterOf(workspace, excess.requestId)?.name,
+        back: excess.surplus, point: pointOf(workspace, excess)?.name,
+      });
       if (stop) {
         const at = shelterOf(workspace, stop.requestId);
         headline = t('Hand over at {shelter}', { shelter: at?.name });
@@ -119,6 +124,7 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
         main = { label: moving.length > 1 ? t('Hand over at {shelter}', { shelter: shelterOf(workspace, moving[0].requestId)?.name }) : t('Hand over'), testid: 'run-main', onClick: () => setHanding(moving[0].id) };
         second = { label: t('See the passbook'), testid: 'run-second', onClick: () => go('passbook') };
       }
+      if (guidance) note = [guidance, note].filter(Boolean).join(' ');
       break;
     }
     case 'missing': {
@@ -126,7 +132,9 @@ export function RunCard({ id, workspace, runId, perform, busy, go }) {
       const count = short.reduce((sum, p) => sum + p.unaccounted, 0);
       headline = t('{count} {item} not accounted for', { count, item: count === 1 && getLanguage() === 'en' ? things.replace(/s$/, '') : things });
       lines = short.map((p) => ({ n: p.unaccounted, title: shelterOf(workspace, p.requestId)?.name, detail: t('Received {received} of {quantity}', { received: p.received ?? p.quantity, quantity: p.quantity }) }));
-      note = t('It stays on the books, last with you, until it is explained.');
+      note = short.some(p => p.returnExpected || p.status === 'return_due')
+        ? t('Bring the remaining items back to the collection point. Record the return when they arrive.')
+        : t('It stays on the books, last with you, until it is explained.');
       main = { label: t('See the passbook'), testid: 'run-main', onClick: () => go('passbook') };
       second = { label: t('See tonight'), testid: 'run-second', onClick: () => go('tonight') };
       break;

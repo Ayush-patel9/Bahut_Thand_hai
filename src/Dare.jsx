@@ -8,7 +8,7 @@ export function Dare({ onClose, go, url }) {
   const [copied, setCopied] = useState(false);
   const [storm, setStorm] = useState(false);
   return (
-    <Dialog title={t('Try to make it lose a blanket')} description={t('Every one of these uses the real API. Then press Tally now: the passbook is added up from its first line and compared with the drive.')} onClose={onClose}>
+    <Dialog title={t('Try to make it lose a blanket')} description={t('Try a change, then tap Tally now to check every blanket against the passbook.')} onClose={onClose}>
       {storm ? <Storm /> : <ul className="dare">
         <li><button className="btn" type="button" data-testid="storm-open" onClick={() => setStorm(true)}>{t('Send 25 taps for 20 blankets at once')}</button>
           <small>{t('On a fresh copy of the story, so this drive is untouched.')}</small></li>

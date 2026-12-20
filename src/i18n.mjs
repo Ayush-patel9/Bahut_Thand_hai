@@ -135,7 +135,7 @@ function indiaTime(language, value) {
   const year = new Date().getUTCFullYear();
   const at = [year - 1, year, year + 1].map((y) => Date.UTC(y, month, Number(match[1]), hour, Number(match[4])) - 330 * 60000)
     .sort((a, b) => Math.abs(a - Date.now()) - Math.abs(b - Date.now()))[0];
-  const format = new Intl.DateTimeFormat(localeTag(language), { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const format = new Intl.DateTimeFormat(localeTag(language), { ...clock(language), timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   return `${format.format(new Date(at))} IST`;
 }
 function word(dictionary, name, value, language) {
@@ -165,10 +165,12 @@ export function tm(message, language = current) {
 
 // Dates keep whatever time zone the caller asks for (the browser's own unless one is given) and use the
 // reader's language for month names, digits and order.
+// Use a 24-hour clock where the locale would otherwise insert Latin am/pm.
+const clock = language => language === 'en' ? {} : { hourCycle: 'h23' };
 export function dateTime(at, options = { dateStyle: 'medium', timeStyle: 'short' }) {
   const date = at instanceof Date ? at : new Date(at);
   if (!Number.isFinite(date.getTime())) return '';
-  return new Intl.DateTimeFormat(localeTag(), options).format(date);
+  return new Intl.DateTimeFormat(localeTag(), { ...clock(current), ...options }).format(date);
 }
 
 export function dictionaryFor(language) {

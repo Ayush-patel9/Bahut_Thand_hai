@@ -18,7 +18,7 @@ export function ReceiveCard({ workspace, requestId, perform, busy }) {
         <h1 id="receive-title">{arriving.length ? t('Count what arrives') : t('Nothing is on the way right now.')}</h1>
       </div>
       <div className="run-body">
-        {arriving.map((p) => <Arrival key={p.id} workspace={workspace} pickup={p} perform={perform} busy={busy} privateDrive={privateDrive} />)}
+        {arriving.map((p) => <Arrival key={p.id + '-' + p.quantity + '-' + p.surplus} workspace={workspace} pickup={p} perform={perform} busy={busy} privateDrive={privateDrive} />)}
         {received.length > 0 && <div className="received">
           <h2>{t('Confirmed here')}</h2>
           <ul>{received.map((p) => <li key={p.id}>{t('{count} from {name}', { count: p.received ?? p.quantity, name: p.volunteer })}{p.unaccounted > 0 && <> · {t('{count} not accounted for', { count: p.unaccounted })}</>}</li>)}</ul>
@@ -29,19 +29,20 @@ export function ReceiveCard({ workspace, requestId, perform, busy }) {
 }
 
 function Arrival({ workspace, pickup, perform, busy, privateDrive }) {
-  const [count, setCount] = useState(String(pickup.quantity));
+  const limit = pickup.quantity - (pickup.surplus ?? 0);
+  const [count, setCount] = useState(String(limit));
   const [condition, setCondition] = useState('Usable');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const lot = workspace.stock.find((entry) => entry.id === pickup.stockId);
   const number = Number(count);
-  const valid = count !== '' && Number.isInteger(number) && number >= 0 && number <= pickup.quantity;
-  const short = valid && number < pickup.quantity;
+  const valid = count !== '' && Number.isInteger(number) && number >= 0 && number <= limit;
+  const short = valid && number < limit;
   const confirm = async () => {
     setError('');
-    if (!valid) { setError(t('Enter a number from 0 to {count}.', { count: pickup.quantity })); return; }
+    if (!valid) { setError(t('Enter a number from 0 to {count}.', { count: limit })); return; }
     try {
-      await perform({ type: 'deliver', targetId: pickup.id, received: number, condition: short && condition === 'Usable' ? 'Other' : condition,
+      await perform({ type: 'deliver', targetId: pickup.id, received: number, condition: number < pickup.quantity && condition === 'Usable' ? 'Other' : condition,
         planVersion: workspace.version, ...(privateDrive && { handoff: code.replace(/[^0-9a-f]/gi, '').toLowerCase() }) });
     } catch (failure) { setError(failure.message); }
   };
@@ -49,6 +50,7 @@ function Arrival({ workspace, pickup, perform, busy, privateDrive }) {
   return (
     <div className="arrival">
       <p className="arrival-head"><strong>{t('{name} has brought {count} {item}', { name: pickup.volunteer, count: pickup.quantity, item: t(lot?.item ?? 'Items').toLowerCase() })}</strong></p>
+      {limit < pickup.quantity && <p className="run-note">{t('Confirm up to {count}. The driver takes the rest back.', { count: limit })}</p>}
       <label className="field">{t('How many did you count?')}
         <input data-testid="receive-count" inputMode="numeric" value={count} onChange={(event) => setCount(event.target.value.trim())} aria-describedby={`out-of-${pickup.id}`} />
         <small id={`out-of-${pickup.id}`}>{t('Out of {count} sent', { count: pickup.quantity })}</small>
@@ -60,7 +62,7 @@ function Arrival({ workspace, pickup, perform, busy, privateDrive }) {
       </label>}
       {privateDrive && <label className="field">{t('Code from the driver’s phone')}<input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" /></label>}
       <ErrorMessage message={error} />
-      <button className="btn" type="button" data-testid="receive-confirm" disabled={busy} onClick={confirm}>{t('Confirm {count} received', { count: valid ? number : pickup.quantity })}</button>
+      <button className="btn" type="button" data-testid="receive-confirm" disabled={busy || !valid} onClick={confirm}>{t('Confirm {count} received', { count: valid ? number : limit })}</button>
     </div>
   );
 }

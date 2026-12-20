@@ -286,6 +286,15 @@ try {
     assert.match(text, /25 taps for 20 blankets, sent at the same moment\. 20 got one\. 5 were told none were left\./, text);
     assert.match(text, /20 of 20 accounted for, each promised to a different volunteer \(20\)/, text);
     await axe(page, 'the dare panel with the result');
+    const link = result.getByRole('link', { name: 'Open that drive' });
+    assert.equal(await link.getAttribute('target'), null);
+    const destination = await link.getAttribute('href');
+    await link.click();
+    await page.waitForURL(site + destination);
+    await page.getByTestId('statement').waitFor();
+    await page.locator('dialog').waitFor({ state: 'hidden' });
+    assert.equal(page.context().pages().length, 1);
+    assert.equal((await readDrive(site, destination.split('=')[1])).pickups.length, 20);
     await page.context().close();
     console.log('PASS 25 taps for 20 blankets: 20 yes, 5 no, 20 of 20 in the passbook');
   }
